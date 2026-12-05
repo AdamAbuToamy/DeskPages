@@ -83,7 +83,7 @@ public sealed class DeskPagesSnapshotSession:IDisposable {
     void Changed(IntPtr h,uint evt,IntPtr hwnd,int obj,int child,uint tid,uint at){
         if(disposed || !Enabled || DeskPagesAnimation.IsVisible || hwnd==IntPtr.Zero || !DeskPagesSnapshotInvalidation.ChangesImage(evt))return;
         if((evt==0x800b || evt==0x800c) && child<=0)return;
-        string root=Class(GetAncestor(hwnd,2));if((root=="Progman" || root=="WorkerW") && (Class(hwnd)=="SysListView32" || Class(hwnd)=="SHELLDLL_DefView" || obj==0))RequestCheck();
+        string root=Class(GetAncestor(hwnd,2));if((root=="Progman" || root=="WorkerW") && (Class(hwnd)=="SysListView32" || Class(hwnd)=="SHELLDLL_DefView" || obj==0))RequestCheck(DeskPagesSnapshotInvalidation.RequiresPixelRefresh(evt));
     }
     public void RequestLayoutRefresh(){retryAt=0;RequestCheck(false);Interlocked.Exchange(ref dirtyAt,Now-40);}
     void RequestCheck(bool pixels=true){if(disposed)return;if(pixels)Interlocked.Exchange(ref forcePixels,1);Interlocked.Exchange(ref dirtyAt,Now);Interlocked.Exchange(ref pending,1);}

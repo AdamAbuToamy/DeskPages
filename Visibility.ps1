@@ -76,12 +76,13 @@ function Register-DpSystemOwnership {
 }
 function Set-DpHidden {
     param([string]$Path, [bool]$Hidden)
-    if (-not (Test-Path -LiteralPath $Path)) { return }
     $parent = [IO.Path]::GetDirectoryName($Path)
     if ($parent -notin @($script:DpDesktop, $script:DpPublic)) {
         throw "Refusing a path outside desktop folders: $Path"
     }
-    $attributes = [int][IO.File]::GetAttributes($Path)
+    try {$attributes = [int][IO.File]::GetAttributes($Path)}
+    catch [IO.FileNotFoundException] {return}
+    catch [IO.DirectoryNotFoundException] {return}
     if (($attributes -band 1024) -ne 0) { return }
     $target=Get-DpVisibilityAttributes $Path $attributes $Hidden
     if($target -eq $attributes){return}

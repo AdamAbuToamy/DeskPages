@@ -1,1 +1,1 @@
-﻿DeskPages 0.8.42
+﻿DeskPages 0.8.43

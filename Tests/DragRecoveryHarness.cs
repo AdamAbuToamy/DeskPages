@@ -60,6 +60,28 @@ public static class DeskPagesDragRecoveryHarness {
             Console.WriteLine("PASS: live idle process retained for simulated hour; actual helper process death detected; restart waits for pending operation and button release; unknown identity and PID reuse fenced; retries bounded.");
         }finally{if(peer!=null){if(!peer.HasExited){peer.Kill();peer.WaitForExit();}peer.Dispose();}File.Delete(Path.Combine(folder,"broker-owner.txt"));Directory.Delete(folder);}
     }
+    private static void RecoverOleOver(object broker,DeskPagesDragMailbox mailbox){
+        Call(broker,"Reset");Set(broker,"candidate",true);Set(broker,"enabled",true);
+        object left=Field(broker,"left"),canvas=Field(broker,"canvas");
+        var data=new System.Windows.Forms.DataObject();data.SetData(System.Windows.Forms.DataFormats.FileDrop,new[]{"C:\\ole-fixture.txt"});
+        var enter=new System.Windows.Forms.DragEventArgs(data,1,100,100,System.Windows.Forms.DragDropEffects.Move,System.Windows.Forms.DragDropEffects.None);
+        Call(broker,"Enter",left,enter);
+        Require(mailbox.Poll(1,true,2) && mailbox.Pending.Kind=="Arm","OLE fixture did not request validation");
+        mailbox.Complete(true,1);Call(broker,"Tick");Require((bool)Field(broker,"approved"),"OLE fixture was not approved");
+        // Recreated/reordered drop surfaces can leave a queued DragLeave before
+        // a subsequent DragOver. Recover only from its actual OLE data object.
+        Set(broker,"acceptableData",false);Set(broker,"activeSurface",null);
+        var over=new System.Windows.Forms.DragEventArgs(data,1,100,100,System.Windows.Forms.DragDropEffects.Move,System.Windows.Forms.DragDropEffects.None);
+        Call(broker,"Over",canvas,over);
+        Require((bool)Field(broker,"acceptableData") && over.Effect==System.Windows.Forms.DragDropEffects.Move,"Valid OLE DragOver did not recover after a lost/reordered enter");
+        var other=new System.Windows.Forms.DataObject();other.SetData(System.Windows.Forms.DataFormats.FileDrop,new[]{"C:\\different-fixture.txt"});
+        Set(broker,"acceptableData",false);
+        var rejected=new System.Windows.Forms.DragEventArgs(other,1,100,100,System.Windows.Forms.DragDropEffects.Move,System.Windows.Forms.DragDropEffects.None);
+        Call(broker,"Over",canvas,rejected);
+        Require(!(bool)Field(broker,"acceptableData") && rejected.Effect==System.Windows.Forms.DragDropEffects.None,"Recovery accepted a changed OLE selection");
+        Call(broker,"Cancel","fixture cleanup");if(mailbox.Poll(1,true,2))mailbox.Complete(true,1);Call(broker,"Tick");Call(broker,"Reset");
+        Console.WriteLine("PASS: valid OLE over recovers after enter/leave disruption; mismatched data rejected; no file operations.");
+    }
     [STAThread]public static int Main(string[] args){
         if(args.Length==2 && args[0]=="--peer"){
             string path=DeskPagesDragProtocol.SessionPath(args[1]);Directory.CreateDirectory(path);DeskPagesDragProtocol.AtomicText(Path.Combine(path,"broker-owner.txt"),DeskPagesDragLifetime.Identity());Thread.Sleep(30000);return 0;
@@ -81,6 +103,7 @@ public static class DeskPagesDragRecoveryHarness {
             Require(!(bool)Field(broker,"closed"),"Temporary invalid state permanently stopped the helper");
             mailbox.Publish(1,true,2);Call(broker,"Tick");
             RecoverHooks(broker);worker=(Thread)Field(broker,"inputThread");
+            RecoverOleOver(broker,mailbox);
             Supervision();
             Set(broker,"approved",true);Set(broker,"files",new string[]{"C:\\fixture.txt"});
             Call(broker,"Send","Navigate",1,0,null);

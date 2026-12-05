@@ -31,6 +31,12 @@ try {
     Write-Host 'PASS: empty startup view rejected when files are expected'
     Assert-DpPageView -Page 3 -Icons @()
     Write-Host 'PASS: genuinely empty page accepted'
+    $missing=Join-Path $root 'missing-directory/missing.txt'
+    $script:DpState.Items+=@([PSCustomObject]@{Path=$missing;Page=1})
+    Assert-DpPageView -Page 1 -Icons @([PSCustomObject]@{Key=$a})
+    Remove-Item -LiteralPath $a
+    Assert-DpPageView -Page 1 -Icons @()
+    Write-Host 'PASS: removed files and missing directories remain allowed by the single-query verifier'
     $guid='{645FF040-5081-101B-9F08-00AA002F954E}'
     $script:DpState=[PSCustomObject]@{Items=@();SystemIconBackup=@([PSCustomObject]@{Id=$guid;Exists=$true;Value=0})}
     $blocked=$false;try {Assert-DpPageView -Page 2 -Icons @([PSCustomObject]@{Key=('::'+$guid)})} catch {$blocked=$true}

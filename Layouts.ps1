@@ -166,8 +166,9 @@ function Read-DpVisibleIcons { [OriginalDesktopReader]::Read($script:originalDes
 function Assert-DpPhysicalPage {
     param([int]$Page)
     foreach($entry in $script:DpState.Items){
-        if(-not (Test-Path -LiteralPath $entry.Path)){continue}
-        $attrs=[int][IO.File]::GetAttributes($entry.Path)
+        try {$attrs=[int][IO.File]::GetAttributes($entry.Path)}
+        catch [IO.FileNotFoundException] {continue}
+        catch [IO.DirectoryNotFoundException] {continue}
         if(($attrs -band 1024) -ne 0){continue}
         $hidden=($attrs -band 2) -ne 0
         $shouldHide=-not (Test-DpFileVisible $entry $Page)
@@ -209,12 +210,17 @@ function Assert-DpPageView {
         if(($Page -eq 1 -or $shared) -and $system.Exists -and [int]$system.Value -eq 0 -and -not $shown){throw 'An explicitly visible system icon is not ready; layout saving is blocked.'}
     }
     foreach($entry in $script:DpState.Items) {
-        if (-not (Test-Path -LiteralPath $entry.Path)) {continue}
-        $attrs=[int][IO.File]::GetAttributes($entry.Path)
+        # One filesystem query per tracked item. Test-Path invokes the PS
+        # provider and repeats the same query before GetAttributes, on every
+        # settle sample. Missing files are allowed; access/I/O failures are not.
+        try {$attrs=[int][IO.File]::GetAttributes($entry.Path)}
+        catch [IO.FileNotFoundException] {continue}
+        catch [IO.DirectoryNotFoundException] {continue}
         if (($attrs -band 1024) -ne 0) {continue}
         $shown=$keys.ContainsKey([string]$entry.Path)
-        if ((Test-DpFileVisible $entry $Page) -and -not $shown) {throw 'Page view is incomplete; layout saving is blocked.'}
-        if (-not (Test-DpFileVisible $entry $Page) -and $shown) {throw 'Page view contains another page; layout saving is blocked.'}
+        $expected=Test-DpFileVisible $entry $Page
+        if ($expected -and -not $shown) {throw 'Page view is incomplete; layout saving is blocked.'}
+        if (-not $expected -and $shown) {throw 'Page view contains another page; layout saving is blocked.'}
     }
 }
 
