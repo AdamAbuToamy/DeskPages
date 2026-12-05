@@ -1,5 +1,6 @@
 ﻿function Test-DpFileVisible {param($Entry,[int]$Page)
-    if(Get-Command Test-DpItemVisible -ErrorAction SilentlyContinue){return (Test-DpItemVisible $Entry $Page)}
+    $policy=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Test-DpItemVisible',[Management.Automation.CommandTypes]::All)
+    if($null -ne $policy){return (& $policy $Entry $Page)}
     return ([int]$Entry.Page -eq $Page -or ($Entry.PSObject.Properties['Pinned'] -and [bool]$Entry.Pinned))
 }
 # Shared production/test transaction engine. Adapters live in Visibility/Layouts.

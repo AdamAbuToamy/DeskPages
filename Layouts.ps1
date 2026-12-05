@@ -182,9 +182,8 @@ function Confirm-DpAnimationView {
     $prior=$null
     $settle=[Diagnostics.Stopwatch]::StartNew()
     while($settle.ElapsedMilliseconds -lt 1200){
-        Assert-DpPhysicalPage -Page $Page
         $icons=@([OriginalDesktopReader]::Read($script:originalDesktop))
-        Assert-DpPageView -Page $Page -Icons $icons
+        Assert-DpPageView -Page $Page -Icons $icons -VerifyPhysical
     if((Get-Command Sync-DpSecondaryIcons -ErrorAction SilentlyContinue) -and -not(Test-Path -LiteralPath (Join-Path $script:DpStore 'transition.xml'))){Sync-DpSecondaryIcons $icons}
         $signature=($icons | Sort-Object Key | ForEach-Object {"$($_.Key)|$($_.X)|$($_.Y)"}) -join "`n"
         if($null -ne $prior -and $signature -eq $prior){return $icons}
@@ -194,7 +193,7 @@ function Confirm-DpAnimationView {
     throw 'Target icon positions did not settle; transition blocked.'
 }
 function Assert-DpPageView {
-    param([int]$Page,[object[]]$Icons)
+    param([int]$Page,[object[]]$Icons,[switch]$VerifyPhysical)
     $keys=@{};foreach($icon in $Icons){$keys[[string]$icon.Key]=$true}
     foreach($system in $script:DpState.SystemIconBackup) {
         $shown=$false
@@ -219,6 +218,15 @@ function Assert-DpPageView {
         if (($attrs -band 1024) -ne 0) {continue}
         $shown=$keys.ContainsKey([string]$entry.Path)
         $expected=Test-DpFileVisible $entry $Page
+        if($VerifyPhysical){
+            # Validate attributes and Explorer membership against the same
+            # fresh file query. Do not scan every file/policy a second time.
+            $hidden=($attrs -band 2) -ne 0
+            $shouldHide=-not $expected
+            if($hidden -ne $shouldHide -or ($shouldHide -and ($attrs -band 6) -ne 6)){
+                throw 'Physical file visibility does not match the target page; transition blocked.'
+            }
+        }
         if ($expected -and -not $shown) {throw 'Page view is incomplete; layout saving is blocked.'}
         if (-not $expected -and $shown) {throw 'Page view contains another page; layout saving is blocked.'}
     }
