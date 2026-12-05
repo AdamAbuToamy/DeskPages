@@ -42,6 +42,15 @@ function Complete-DpPagePresentation {
     catch{try{[DeskPagesHost]::AbortAnimation()}catch{};Write-DpLog ('Page committed; animation skipped: '+$_)}
     if(Get-Command Start-DpNavigationSample -ErrorAction SilentlyContinue){try{[DeskPagesHost]::EndNavigationSample($true)}catch{Write-DpLog ('Navigation sample skipped: '+$_)}}
 }
+function Write-DpNavigationPhase {
+    param([string]$Phase,[Diagnostics.Stopwatch]$Clock,[int]$Source,[int]$Target)
+    if(-not $script:hostReady){return}
+    try{
+        [DeskPagesDiagnostics]::Append((Join-Path $script:DpStore 'navigation-phases-v1.csv'),
+            "Utc,Phase,ElapsedMs,SourcePage,TargetPage`r`n",
+            ([DateTime]::UtcNow.ToString('o')+','+$Phase+','+$Clock.ElapsedMilliseconds+','+$Source+','+$Target+"`r`n"))
+    }catch{} # Optional bounded background diagnostics must not affect commits.
+}
 function Invoke-DpPageTransaction {
     param([int]$Page,[bool]$Animate=$true,[ValidateRange(-1,1)][int]$Direction=0)
     if ($script:DpSuspended) {throw 'DeskPages is suspended. Resume explicitly before switching.'}
@@ -54,40 +63,53 @@ function Invoke-DpPageTransaction {
     if($Direction -ne 0){$motion=$Direction}
     elseif(Get-Command Get-DpActivePages -ErrorAction SilentlyContinue){$order=[int[]]@(Get-DpActivePages);$motion=[Math]::Sign([Array]::IndexOf($order,$Page)-[Array]::IndexOf($order,$source))}
     $earlyPreview=$false
+    $phaseClock=[Diagnostics.Stopwatch]::StartNew()
     try {
+        Write-DpNavigationPhase 'begin' $phaseClock $source $Page
         if($Animate -and $script:hostReady -and (Get-Command Try-DpCachedPreview -ErrorAction SilentlyContinue)){$earlyPreview=Try-DpCachedPreview -Source $source -Target $Page -Direction $motion}
+        Write-DpNavigationPhase 'preview' $phaseClock $source $Page
         Save-DpVerifiedSourceLayout $source
+        Write-DpNavigationPhase 'source-layout' $phaseClock $source $Page
         # Discover new files while the source page is still intact.
         Set-DpFilePage -Page $source -Commit:$false
+        Write-DpNavigationPhase 'source-membership' $phaseClock $source $Page
         $journal=Join-Path $script:DpStore 'transition.xml'
         Write-DpAtomicXml -Path $journal -Value ([PSCustomObject]@{From=$source;To=$Page;At=[DateTime]::UtcNow})
         Invoke-DpFaultPoint 'JournalWritten'
+        Write-DpNavigationPhase 'journal' $phaseClock $source $Page
         if ($Animate -and $script:hostReady -and -not $earlyPreview) {if(Get-Command Set-DpSnapshotSource -ErrorAction SilentlyContinue){Set-DpSnapshotSource $source};[DeskPagesHost]::BeginAnimation($motion)}
         # Source membership is already durable and the transition journal exists.
         # Target preparation cannot discover items or change membership; the
         # verified target is committed below. Do not fsync the old manifest twice.
         Set-DpFilePage -Page $Page -Commit:$false -RegisterNew:$false -PersistMembership:$false
         Invoke-DpFaultPoint 'VisibilityApplied'
+        Write-DpNavigationPhase 'visibility' $phaseClock $source $Page
         $systemChanged=Set-DpSystemIcons $Page
         Invoke-DpFaultPoint 'SystemApplied'
+        Write-DpNavigationPhase 'system-icons' $phaseClock $source $Page
         # Pages 2+ share hidden system-icon state. Their file membership still
         # changes and Explorer notifications alone can leave the prior view.
         # The opaque source cover stays presented throughout refresh/restore.
         Refresh-DpDesktop
+        Write-DpNavigationPhase 'refresh' $phaseClock $source $Page
         Restore-DpPageLayout $Page
+        Write-DpNavigationPhase 'target-layout' $phaseClock $source $Page
         Invoke-DpFaultPoint 'LayoutApplied'
         if ($Animate -and $script:hostReady -and [DeskPagesAnimation]::IsVisible) {
             $targetIcons=@(Confirm-DpAnimationView -Page $Page)
             if(Get-Command Set-DpSnapshotTarget -ErrorAction SilentlyContinue){Set-DpSnapshotTarget -Page $Page -Icons $targetIcons}
             [DeskPagesHost]::ConfirmAnimationTarget($targetIcons.Count)
         }
+        Write-DpNavigationPhase 'target-verified' $phaseClock $source $Page
         # Commit only after visibility, system icons AND verified layout succeed.
         $script:DpState.Current=$Page
         Save-DpState
         Invoke-DpFaultPoint 'ManifestCommitted'
+        Write-DpNavigationPhase 'manifest' $phaseClock $source $Page
         [IO.File]::Delete($journal)
         Invoke-DpFaultPoint 'JournalRemoved'
         Complete-DpPagePresentation
+        Write-DpNavigationPhase 'complete' $phaseClock $source $Page
     }
     catch {
         $failure=$_

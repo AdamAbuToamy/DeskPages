@@ -21,6 +21,7 @@
 #include "FrameGate.h"
 #include "SnapshotCache.h"
 #include "SnapshotPipeline.h"
+#include "SnapshotWorkerContext.h"
 #include "ThreadService.h"
 #include "SnapshotScenePolicy.h"
 #include "SnapshotDisk.h"
@@ -87,7 +88,7 @@ deskpages::SnapshotPipeline snapshotPipeline(residentSnapshots,snapshotEpoch,[]{
  [](std::wstring folder,std::wstring scope){diskSnapshots.Configure(folder,scope);},[](int page){return diskSnapshots.Known(page);},
  [](const std::wstring& key,deskpages::SnapshotArea a)->deskpages::SnapshotPipeline::Image{std::vector<unsigned char> pixels;if(!diskSnapshots.Get(key,a.left,a.top,a.width,a.height,pixels))return {};return std::make_shared<const std::vector<unsigned char>>(std::move(pixels));},
  [](const std::wstring& key,deskpages::SnapshotArea a,const std::vector<unsigned char>& pixels){diskSnapshots.Save(key,a.left,a.top,a.width,a.height,pixels);},CaptureIdleImage,
- []{SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);});
+ deskpages::InitializeSnapshotWorker);
 void Report(const std::string& value){AcquireSRWLockExclusive(&reportLock);report.assign(value.begin(),value.end());ReleaseSRWLockExclusive(&reportLock);}
 
 class Renderer {

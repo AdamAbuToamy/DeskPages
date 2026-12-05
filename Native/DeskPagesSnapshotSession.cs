@@ -45,7 +45,7 @@ public sealed class DeskPagesSnapshotSession:IDisposable {
     }
     public string KnownKey(int page){if(!EnsureScene())return "";var stamp=PageStamp(page);if(stamp.Length==0)return "";string key=DeskPagesAnimation.SavedSnapshotKey(page);return key.EndsWith(":"+stamp,StringComparison.Ordinal)?key:"";}
     public bool NeedsCapture(string key){int page;if(!EnsureScene() || !int.TryParse(key.Split(':')[0],out page))return true;return KnownKey(page)!=key;}
-    public void Captured(string key,bool ok){int page;if(ok && int.TryParse(key.Split(':')[0],out page))readyKeys[page]=key;else {retryAt=Now+250;RequestCheck();}}
+    public void Captured(string key,bool ok){int page;if(ok && int.TryParse(key.Split(':')[0],out page))readyKeys[page]=key;else {retryAt=Now+250;RequestCheck(forceWarm);}}
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
     int currentPage;
     public void SetPage(int page){Volatile.Write(ref currentPage,page);}

@@ -1,6 +1,12 @@
-# DeskPages 0.8.43 Alpha — snapshot persistence and drag recovery
+# DeskPages 0.8.44 Alpha — snapshot persistence and drag recovery
 
 Windows 11 x64 engineering preview addressing unnecessary recapture after Explorer notifications, slow page validation, and drag acceptance that stays disabled after an interrupted OLE enter/leave sequence.
+
+## Verified DPI root cause
+
+Live testing of the earlier candidate exposed more than 1,700 failed idle captures: its background worker inherited DPI-unaware coordinates (1536 px) while navigation requested physical coordinates (1920 px) at 125% scaling. The worker now explicitly uses Per-Monitor-V2 context while retaining below-normal priority. Failed verification also preserves its original refresh intent instead of escalating every retry into forced recapture. New visible files are indexed during guarded idle checkpoints even without an inbox, with no refresh when visibility is unchanged; this avoids deferring membership invalidation until navigation.
+
+The previous candidate did not meet the live latency target; its second observed transition recaptured two frames and took 3293 ms including queue wait. This release must be checked against the same live scenario after installation; fixture success alone is not a latency claim.
 
 ## Changes
 

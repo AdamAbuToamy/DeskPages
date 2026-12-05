@@ -56,7 +56,7 @@ try {
             exit $child.ExitCode
         }
     }
-    if($SelfTest){. (Join-Path $script:base 'PackageIntegrity.ps1');Assert-DpPackage -Root $script:base -Version ([Version]'0.8.43.0')}
+    if($SelfTest){. (Join-Path $script:base 'PackageIntegrity.ps1');Assert-DpPackage -Root $script:base -Version ([Version]'0.8.44.0')}
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     Add-Type -AssemblyName System.Web.Extensions
@@ -374,11 +374,7 @@ try {
                     $layoutBefore=$null;$layoutPath=Join-Path $script:DpLayoutStore ("page-$current.xml");$layoutHash=''
                     if(-not $script:DpEdgeDrag -and -not $script:DpNewItemContext){$layoutBefore=Get-DpWorkspaceSnapshot;if(Test-Path -LiteralPath $layoutPath){$layoutHash=(Get-FileHash -LiteralPath $layoutPath).Hash}}
                     if(-not [DeskPagesLayout]::IsLabelEditing() -and -not [DeskPagesHost]::CreationInputBusy -and -not $script:DpNewItemContext -and -not $script:DpEdgeDrag){
-                        if([int]$script:DpState.Workspace.Inbox -gt 0 -and [int]$script:DpState.Workspace.Inbox -ne $current){
-                            $known=@{};foreach($entry in $script:DpState.Items){$known[$entry.Path]=$true}
-                            $new=@(Get-ChildItem -LiteralPath $script:DpDesktop,$script:DpPublic -Force | Where-Object {-not $known.ContainsKey($_.FullName) -and ([int]$_.Attributes -band 1030) -eq 0 -and $_.Name -ine 'desktop.ini'})
-                            if($new.Count){Save-DpVerifiedSourceLayout $current;Set-DpFilePage -Page $current -Commit:$false;Refresh-DpDesktop;Restore-DpPageLayout $current}
-                        }
+                        if(Sync-DpIncomingPageFiles -Page $current){Sync-DpSnapshotScene;[DeskPagesHost]::SnapshotLayoutChanged()}
                     }
                     Save-DpPageLayout $current
                     if($null -ne $layoutBefore -and (Test-Path -LiteralPath $layoutPath) -and (Get-FileHash -LiteralPath $layoutPath).Hash -ne $layoutHash){Save-DpAppliedWorkspaceOperation $layoutBefore 'Arrange desktop icons'}

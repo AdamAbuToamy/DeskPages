@@ -74,6 +74,22 @@ function Register-DpSystemOwnership {
         $script:DpSystemOwnership=$next
     }
 }
+function Sync-DpIncomingPageFiles {
+    param([int]$Page)
+    if($script:DpSuspended -or $script:DpEdgeDrag -or $script:DpNewItemContext){return $false}
+    $known=@{};foreach($entry in $script:DpState.Items){$known[$entry.Path]=$true}
+    $new=@(Get-ChildItem -LiteralPath $script:DpDesktop,$script:DpPublic -Force -ErrorAction Stop |
+        Where-Object {-not $known.ContainsKey($_.FullName) -and ([int]$_.Attributes -band 1030) -eq 0 -and $_.Name -ine 'desktop.ini'})
+    if(-not $new.Count){return $false}
+    Save-DpVerifiedSourceLayout $Page
+    Set-DpFilePage -Page $Page -Commit:$false
+    # New files assigned to the visible page already exist in Explorer.
+    # Only an actual inbox visibility change requires a refresh/layout restore.
+    if([int]$script:DpState.Workspace.Inbox -gt 0 -and [int]$script:DpState.Workspace.Inbox -ne $Page){
+        Refresh-DpDesktop;Restore-DpPageLayout $Page
+    }
+    return $true
+}
 function Set-DpHidden {
     param([string]$Path, [bool]$Hidden)
     $parent = [IO.Path]::GetDirectoryName($Path)
