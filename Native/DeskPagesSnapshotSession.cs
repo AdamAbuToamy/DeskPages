@@ -68,7 +68,10 @@ public sealed class DeskPagesSnapshotSession:IDisposable {
         foreach(var path in new[]{Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)}){
             if(!Directory.Exists(path))continue;
             try{var w=new FileSystemWatcher(path){IncludeSubdirectories=false,NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size|NotifyFilters.CreationTime};
-                w.Changed+=delegate(object sender,FileSystemEventArgs args){if(Directory.Exists(args.FullPath))RequestCheck();else FileChanged(args.FullPath);};w.Created+=delegate(object sender,FileSystemEventArgs args){FileChanged(args.FullPath);};w.Deleted+=delegate(object sender,FileSystemEventArgs args){FileChanged(args.FullPath);};w.Renamed+=delegate(object sender,RenamedEventArgs args){FileChanged(args.OldFullPath);FileChanged(args.FullPath);};w.Error+=delegate{Interlocked.Exchange(ref observerUnhealthy,1);Interlocked.Exchange(ref observerFailed,1);Invalidate();};w.EnableRaisingEvents=Enabled;watchers.Add(w);
+                // Folder timestamps change during work inside projects/downloads.
+                // Let the catalog verify their stable folder stamp, just like
+                // files; this notification alone is not a new desktop image.
+                w.Changed+=delegate(object sender,FileSystemEventArgs args){FileChanged(args.FullPath);};w.Created+=delegate(object sender,FileSystemEventArgs args){FileChanged(args.FullPath);};w.Deleted+=delegate(object sender,FileSystemEventArgs args){FileChanged(args.FullPath);};w.Renamed+=delegate(object sender,RenamedEventArgs args){FileChanged(args.OldFullPath);FileChanged(args.FullPath);};w.Error+=delegate{Interlocked.Exchange(ref observerUnhealthy,1);Interlocked.Exchange(ref observerFailed,1);Invalidate();};w.EnableRaisingEvents=Enabled;watchers.Add(w);
             }catch(Exception ex){DeskPagesStartupGate.Log("snapshot watcher: "+ex.Message);Enabled=false;}
         }
         if(watchers.Count==0 || hook==IntPtr.Zero)Enabled=false;
