@@ -40,9 +40,11 @@ private:
     if(stop && dirty.empty())break;
     if(configurePending){operation=1;root=folder;stamp=scope;configurePending=false;planActive=true;}
     else if(!dirty.empty()){operation=2;auto it=dirty.begin();f=std::move(it->second);dirtyBytes-=f.pixels->size();dirty.erase(it);}
+    else if(planPending){operation=4;order=pages;a=area;generation=epoch.load();serial=inputSerial.load();planPending=false;planActive=true;}
+    // Disk restoration cannot capture or mutate Explorer. Finish priming even
+    // during input; only optional capture waits for an idle input interval.
     else if(now()-inputAt.load()<200){wake.wait_for(lock,std::chrono::milliseconds(40));continue;}
     else if(capturePending){operation=3;f=requestedCapture;capturePending=false;serial=f.serial;revision=f.revision;}
-    else if(planPending){operation=4;order=pages;a=area;generation=epoch.load();serial=inputSerial.load();planPending=false;planActive=true;}
    }
    try{
     if(operation==1)configure(root,stamp);
@@ -61,7 +63,7 @@ private:
      const size_t frameBytes=size_t(a.width)*a.height*4;size_t admitted=0;
      for(int page:order){
       if(!frameBytes || admitted++>=cache.Limit()/frameBytes)break;
-      if(!enabled || epoch.load()!=generation || inputSerial.load()!=serial){std::lock_guard<std::mutex> lock(mutex);planPending=enabled.load();break;}
+      if(!enabled || epoch.load()!=generation){std::lock_guard<std::mutex> lock(mutex);planPending=enabled.load();break;}
       uint64_t rev;{std::lock_guard<std::mutex> lock(mutex);rev=revisions[page];if(invalidPages.count(page))continue;}
       auto key=known(page);if(key.empty())continue;
       {std::lock_guard<std::mutex> lock(mutex);if(revisions[page]!=rev || epoch.load()!=generation)continue;keys[page]=key;}

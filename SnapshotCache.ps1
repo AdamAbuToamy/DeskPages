@@ -6,6 +6,17 @@
     $parts+=@($script:DpState.SystemIconBackup | Sort-Object Id | ForEach-Object {"$($_.Id)|$($_.Exists)|$($_.Value)"})
     [DeskPagesHost]::SnapshotSceneContext(($parts -join "`n"))
 }
+function Initialize-DpSnapshotLayouts {
+    # Startup/workspace restoration only; never read layouts on the input path.
+    $script:DpLastLayoutSignature=@{}
+    foreach($file in @(Get-ChildItem -LiteralPath $script:DpLayoutStore -Filter 'page-*.xml' -ErrorAction SilentlyContinue)){
+        try{
+            $layout=Import-Clixml -LiteralPath $file.FullName
+            if($file.BaseName -ne ('page-'+[int]$layout.Page)){continue}
+            $script:DpLastLayoutSignature[[int]$layout.Page]=(@($layout.Icons) | Sort-Object -Property @('Key','Name') | ForEach-Object {"$($_.Key)|$($_.Name)|$($_.X)|$($_.Y)"}) -join "`n"
+        }catch{Write-DpLog ('Saved screenshot geometry unavailable: '+$file.Name)}
+    }
+}
 function Get-DpSnapshotKey {
     param([int]$Page,[object[]]$Icons)
     if($null -ne $Icons){$signature=($Icons | Sort-Object -Property @('Key','Name') | ForEach-Object {"$($_.Key)|$($_.Name)|$($_.X)|$($_.Y)"}) -join "`n"}
@@ -27,7 +38,11 @@ function Try-DpCachedPreview {param([int]$Source,[int]$Target,[int]$Direction)
     if(-not [DeskPagesHost]::SnapshotCacheEnabled){return $false}
     Sync-DpSnapshotScene
     if(-not $script:DpSnapshotKeys){$script:DpSnapshotKeys=@{}}
-    foreach($page in @($Source,$Target)){$known=[DeskPagesHost]::SavedSnapshotKey($page);if($known){$script:DpSnapshotKeys[$page]=$known}else{$script:DpSnapshotKeys.Remove($page)}}
+    foreach($page in @($Source,$Target)){
+        $known=[DeskPagesHost]::SavedSnapshotKey($page)
+        $expected=Get-DpSnapshotKey -Page $page
+        if($known -and $expected -and $known -ceq $expected){$script:DpSnapshotKeys[$page]=$known}else{$script:DpSnapshotKeys.Remove($page)}
+    }
     if(-not $script:DpSnapshotKeys.ContainsKey($Source) -or -not $script:DpSnapshotKeys.ContainsKey($Target)){return $false}
     return [DeskPagesHost]::TryBeginCachedPreview($Direction,$script:DpSnapshotKeys[$Source],$script:DpSnapshotKeys[$Target])
 }

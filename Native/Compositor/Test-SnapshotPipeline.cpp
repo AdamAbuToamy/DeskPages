@@ -6,6 +6,17 @@ using namespace deskpages;
 static uint64_t Clock(){return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
 template<class F>void Wait(F ready){auto end=Clock()+5000;while(!ready() && Clock()<end)std::this_thread::sleep_for(std::chrono::milliseconds(2));assert(ready());}
 int main(){
+ // Recent input must cancel captures, not starve safe disk restoration.
+ {
+  SnapshotCache cold(64,99);std::atomic<uint64_t> generation{1};
+  SnapshotPipeline restoring(cold,generation,[]{return uint64_t(1000);},[](std::wstring,std::wstring){},
+   [](int){return L"1:persisted:stamp";},
+   [](const std::wstring&,SnapshotArea)->SnapshotPipeline::Image{return std::make_shared<const std::vector<unsigned char>>(16,42);},
+   [](const std::wstring&,SnapshotArea,const std::vector<unsigned char>&){assert(false);},
+   [](SnapshotArea)->SnapshotPipeline::Image{assert(false);return {};});
+  restoring.Configure(L"fixture",L"unchanged-scope");restoring.Input();restoring.Prime({1},{0,0,2,2});
+  Wait([&]{return restoring.preloads.load()==1;});assert(restoring.captures==0);
+ }
  SnapshotCache cache(4096,99);std::atomic<uint64_t> epoch{1};std::atomic<int> saves{0},reads{0};std::atomic<bool> reading{false},releaseRead{false},shooting{false},releaseShot{false};auto foreground=std::this_thread::get_id();
  SnapshotArea area{0,0,2,2};
  SnapshotPipeline pipe(cache,epoch,Clock,[](std::wstring,std::wstring){},[](int page){return std::to_wstring(page)+L":layout:stamp";},

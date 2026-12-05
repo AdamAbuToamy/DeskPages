@@ -56,7 +56,7 @@ try {
             exit $child.ExitCode
         }
     }
-    if($SelfTest){. (Join-Path $script:base 'PackageIntegrity.ps1');Assert-DpPackage -Root $script:base -Version ([Version]'0.8.45.0')}
+    if($SelfTest){. (Join-Path $script:base 'PackageIntegrity.ps1');Assert-DpPackage -Root $script:base -Version ([Version]'0.8.46.0')}
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     Add-Type -AssemblyName System.Web.Extensions
@@ -413,6 +413,7 @@ try {
             if($Code -notin @(9500,9501,9750,9702)){[DeskPagesHost]::UpdatePages([int[]]@(Get-DpActivePages),[int]$script:DpState.Current)}
         }
     }
+    Initialize-DpSnapshotLayouts
     $script:hostReady=$true
     Write-DpLog ('Desktop prepared; host readiness pending. Preparation took '+$startupClock.ElapsedMilliseconds+' ms; page='+$script:DpState.Current+'. No file contents are logged.')
     # Host calls this delegate on this same STA thread/runspace, never on hook threads.

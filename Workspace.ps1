@@ -101,6 +101,7 @@ function Set-DpSnapshotLayouts {param($Snapshot)
     }
     foreach($layout in @($Snapshot.Layouts)){Write-DpAtomicXml -Path (Join-Path $script:DpLayoutStore ("page-"+[int]$layout.Page+'.xml')) -Value $layout}
     $script:DpLastLayoutSignature=@{}
+    if(Get-Command Initialize-DpSnapshotLayouts -ErrorAction SilentlyContinue){Initialize-DpSnapshotLayouts}
 }
 function Repair-DpWorkspaceTransaction {
     $path=Join-Path $script:DpWorkspaceRoot 'pending.xml';if(-not(Test-Path -LiteralPath $path)){return}

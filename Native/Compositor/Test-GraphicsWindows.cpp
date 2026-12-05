@@ -7,6 +7,11 @@
 
 namespace {
 struct GraphicsFixture {
+ struct PaintCounts {int paint=0,erase=0;};
+ static LRESULT CALLBACK PaintObserver(HWND w,UINT m,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR data){
+  auto counts=reinterpret_cast<PaintCounts*>(data);if(m==WM_PAINT)++counts->paint;if(m==WM_ERASEBKGND)++counts->erase;
+  return DefSubclassProc(w,m,a,b);
+ }
  static void Pump(){MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}}
  static void Run(){
   INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&controls);
@@ -21,6 +26,13 @@ struct GraphicsFixture {
   int transitions=0,samples=0;
   try{
    Renderer renderer;renderer.Prepare();
+   PaintCounts counts;WinCheck(SetWindowSubclass(list,PaintObserver,1,reinterpret_cast<DWORD_PTR>(&counts))!=FALSE,"Observe owned icon-list paints");
+   RedrawWindow(list,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_UPDATENOW);counts={};
+   renderer.iconWindow=list;renderer.expectedIcons=0;renderer.PaintTarget();
+   WinCheck(counts.paint==0 && counts.erase==0,"Clean icon view was unnecessarily invalidated/erased at handoff");
+   InvalidateRect(list,nullptr,FALSE);renderer.PaintTarget();
+   WinCheck(counts.paint>0 && counts.erase==0,"Pending icon repaint was lost or forced to erase its background");
+   RemoveWindowSubclass(list,PaintObserver,1);renderer.expectedIcons=-1;renderer.iconWindow=nullptr;
    // Rebuild GPU resources while retaining an independent resident CPU image.
    auto retained=std::make_shared<const std::vector<unsigned char>>(16,42);auto generation=snapshotEpoch.load();
    residentSnapshots.PutShared(L"1:gpu-reset-fixture",retained,generation,GetTickCount64());
