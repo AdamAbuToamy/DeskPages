@@ -101,7 +101,7 @@ class Renderer {
     std::wstring FrameKey(const std::wstring& key)const {return deskpages::ResidentKey(key,{left,top,width,height});}
     deskpages::SnapshotPipeline::Image GetSharedFrame(const std::wstring& key){return key.empty()?deskpages::SnapshotPipeline::Image{}:snapshots.GetShared(FrameKey(key),snapshotEpoch.load(),GetTickCount64());}
     bool GetFrame(const std::wstring& key,std::vector<unsigned char>& pixels){auto frame=GetSharedFrame(key);if(!frame)return false;pixels=*frame;return true;}
-    void KeepFrame(const std::wstring& key,const std::vector<unsigned char>& pixels,uint64_t generation){if(!key.empty())snapshotPipeline.Keep(key,{left,top,width,height},std::make_shared<const std::vector<unsigned char>>(pixels),generation);snapshotBytes=snapshots.Bytes();}
+    bool KeepFrame(const std::wstring& key,const std::vector<unsigned char>& pixels,uint64_t generation){bool accepted=!key.empty() && snapshotPipeline.Keep(key,{left,top,width,height},std::make_shared<const std::vector<unsigned char>>(pixels),generation);snapshotBytes=snapshots.Bytes();return accepted;}
     void LocateDesktop(){
         iconWindow=nullptr;FindIcons(FindWindowW(L"Progman",nullptr),reinterpret_cast<LPARAM>(&iconWindow));
         if(!iconWindow)EnumWindows(FindIcons,reinterpret_cast<LPARAM>(&iconWindow));
@@ -445,7 +445,7 @@ public:
             DWORD_PTR count=0;WinCheck(SendMessageTimeoutW(iconWindow,0x1004,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,400,&count)!=0,"Warm icon count");
             auto pixels=Capture();ValidateSourceRender(pixels,true);
             if(count>0 && deskpages::UniformFrame(pixels))throw std::runtime_error("Warm desktop rendered blank");
-            KeepFrame(job.sourceKey,pixels,generation);saved=generation==snapshotEpoch.load();
+            saved=KeepFrame(job.sourceKey,pixels,generation) && generation==snapshotEpoch.load();
         }catch(...){Abort();throw;}
         warmMs=GetTickCount64()-clock;Abort();return saved;
     }

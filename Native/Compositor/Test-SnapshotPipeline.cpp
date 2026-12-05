@@ -39,6 +39,34 @@ int main(){
  for(int p=4;p<1000;p++)assert(pinned.Put(std::to_wstring(p)+L":cold",std::vector<unsigned char>(16),1,0));
  for(int p=1;p<=3;p++)assert(pinned.GetShared(std::to_wstring(p)+L":hot",1,3600000));
  assert(pinned.Bytes()<=64);
+ // An accepted write must survive RAM eviction while the disk worker is slow.
+ {
+  SnapshotCache small(32,99);std::atomic<uint64_t> gen{1};std::atomic<int> saved{0};
+  std::atomic<bool> writing{false},release{false};int accepted=0;
+  SnapshotPipeline durable(small,gen,Clock,[](std::wstring,std::wstring){},[](int){return L"";},
+   [](const std::wstring&,SnapshotArea)->SnapshotPipeline::Image{return {};},
+   [&](const std::wstring&,SnapshotArea,const std::vector<unsigned char>&){writing=true;while(!release)std::this_thread::yield();++saved;},
+   [](SnapshotArea)->SnapshotPipeline::Image{return {};});
+  durable.Configure(L"fixture",L"scope");Wait([&]{return !durable.Planning();});
+  if(durable.Keep(L"1:durable",area,std::make_shared<const std::vector<unsigned char>>(16,1),1))++accepted;
+  Wait([&]{return writing.load();});
+  for(int page=2;page<=4;page++)if(durable.Keep(std::to_wstring(page)+L":durable",area,std::make_shared<const std::vector<unsigned char>>(16,static_cast<unsigned char>(page)),1))++accepted;
+  small.Clear();release=true;durable.Stop();
+  std::cout<<"Persistence after RAM eviction: accepted="<<accepted<<" saved="<<saved.load()<<std::endl;
+  assert(saved==accepted);
+ }
+ // A rejected RAM admission must not prevent independent disk persistence.
+ {
+  SnapshotCache small(16,99);small.Protect({1});assert(small.Put(L"1:pinned",std::vector<unsigned char>(16),1,Clock()));
+  std::atomic<uint64_t> gen{1};std::atomic<int> saved{0};
+  SnapshotPipeline durable(small,gen,Clock,[](std::wstring,std::wstring){},[](int){return L"";},
+   [](const std::wstring&,SnapshotArea)->SnapshotPipeline::Image{return {};},
+   [&](const std::wstring&,SnapshotArea,const std::vector<unsigned char>&){++saved;},
+   [](SnapshotArea)->SnapshotPipeline::Image{return {};});
+  durable.Configure(L"fixture",L"scope");Wait([&]{return !durable.Planning();});
+  assert(durable.Keep(L"2:disk-only",area,std::make_shared<const std::vector<unsigned char>>(16,2),1));
+  durable.Stop();assert(saved==1);assert(small.GetShared(L"1:pinned",1,Clock()));
+ }
  for(int i=0;i<100000;i++){assert(!ScenePowerEvent(0xa));assert(!ScenePowerEvent(0x8013));}assert(ScenePowerEvent(4)&&ScenePowerEvent(7)&&ScenePowerEvent(0x12));
  std::cout<<"PASS: background-only disk/capture callbacks, 20,000 RAM hits during a stalled read, input-cancelled capture, 1,000 coalesced persistence requests, selective invalidation, stale epoch rejection, protected neighbours under eviction pressure, and 100,000 ordinary power broadcasts preserving cache.\n";
 }

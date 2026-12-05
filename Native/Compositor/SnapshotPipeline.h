@@ -26,7 +26,6 @@ private:
  std::wstring folder,scope;SnapshotArea area;std::vector<int> pages;
  std::map<int,std::wstring> keys;std::map<int,uint64_t> revisions;std::map<int,Frame> dirty;
  std::set<int> invalidPages;
- struct Deferred {Frame metadata;std::weak_ptr<const std::vector<unsigned char>> pixels;};std::map<int,Deferred> deferred;
  Frame requestedCapture;uint64_t requestSerial=0;size_t dirtyBytes=0;
  std::atomic<uint64_t> inputSerial{0},inputAt{0};
  std::atomic<bool> enabled{true};
@@ -37,11 +36,10 @@ private:
   if(initialize)initialize();
   for(;;){
    Frame f;int operation=0;std::wstring root,stamp;SnapshotArea a;std::vector<int> order;uint64_t generation=0,serial=0,revision=0;
-   {std::unique_lock<std::mutex> lock(mutex);wake.wait(lock,[this]{return stop||configurePending||!dirty.empty()||!deferred.empty()||capturePending||planPending;});
-    if(stop && dirty.empty() && deferred.empty())break;
+   {std::unique_lock<std::mutex> lock(mutex);wake.wait(lock,[this]{return stop||configurePending||!dirty.empty()||capturePending||planPending;});
+    if(stop && dirty.empty())break;
     if(configurePending){operation=1;root=folder;stamp=scope;configurePending=false;planActive=true;}
     else if(!dirty.empty()){operation=2;auto it=dirty.begin();f=std::move(it->second);dirtyBytes-=f.pixels->size();dirty.erase(it);}
-    else if(!deferred.empty()){auto it=deferred.begin();f=it->second.metadata;f.pixels=it->second.pixels.lock();deferred.erase(it);if(f.pixels)operation=2;else ++errors;}
     else if(now()-inputAt.load()<200){wake.wait_for(lock,std::chrono::milliseconds(40));continue;}
     else if(capturePending){operation=3;f=requestedCapture;capturePending=false;serial=f.serial;revision=f.revision;}
     else if(planPending){operation=4;order=pages;a=area;generation=epoch.load();serial=inputSerial.load();planPending=false;planActive=true;}
@@ -54,8 +52,8 @@ private:
      auto image=capture(f.area);bool accepted=false;
      {std::lock_guard<std::mutex> lock(mutex);int page=Page(f.key);
       if(enabled && image && f.epoch==epoch.load() && revision==revisions[page] && serial==inputSerial.load()){
-       accepted=cache.PutShared(ResidentKey(f.key,f.area),image,f.epoch,now());
-       if(accepted){keys[page]=f.key;invalidPages.erase(page);f.pixels=image;QueueSave(f);++captures;}
+       f.pixels=image;accepted=QueueSave(f);
+       if(accepted){cache.PutShared(ResidentKey(f.key,f.area),image,f.epoch,now());keys[page]=f.key;invalidPages.erase(page);++captures;}
       }
      }
      warmResult=accepted?2:-1;
@@ -77,13 +75,15 @@ private:
    if(operation==1 || operation==4)planActive=false;
   }
  }
- void QueueSave(const Frame& f){
+ bool QueueSave(const Frame& f){
   int page=Page(f.key);auto previous=dirty.find(page);size_t prior=previous==dirty.end()?0:previous->second.pixels->size();
-  // Raw persistence backlog has a separate, explicit byte cap. Navigation
-  // never waits for it. Normal captures coalesce by page, retaining latest data.
-  if(dirtyBytes-prior+f.pixels->size()>cache.Limit()){++deferredWrites;Deferred d;d.metadata=f;d.metadata.pixels.reset();d.pixels=f.pixels;deferred[page]=std::move(d);wake.notify_one();return;}
-  deferred.erase(page);
-  dirtyBytes=dirtyBytes-prior+f.pixels->size();dirty[page]=f;wake.notify_one();
+  // Accepted persistence owns its pixels independently of optional RAM cache.
+  // Bound pending bytes (plus one in-flight frame), coalesce by page and report
+  // backpressure honestly so idle warm can retry. Never accept a weak write
+  // that silently disappears when resident images are evicted.
+  const size_t budget=std::max(cache.Limit(),f.pixels->size());
+  if(dirtyBytes-prior+f.pixels->size()>budget){++deferredWrites;return false;}
+  dirtyBytes=dirtyBytes-prior+f.pixels->size();dirty[page]=f;wake.notify_one();return true;
  }
 public:
  std::atomic<int> warmResult{0};std::atomic<uint64_t> preloads{0},captures{0},errors{0},deferredWrites{0};
@@ -92,7 +92,7 @@ public:
   std::function<void(std::wstring,std::wstring)> config,std::function<std::wstring(int)> lookup,Load read,Save write,Capture shot,std::function<void()> init={}):
   cache(c),epoch(e),now(clock),configure(config),known(lookup),load(read),save(write),capture(shot),initialize(init){}
  ~SnapshotPipeline(){Stop();}
- void Configure(std::wstring root,std::wstring stamp){std::lock_guard<std::mutex> lock(mutex);enabled=true;folder=root;scope=stamp;configurePending=true;keys.clear();revisions.clear();invalidPages.clear();dirty.clear();deferred.clear();dirtyBytes=0;capturePending=false;warmResult=0;Start();wake.notify_one();}
+ void Configure(std::wstring root,std::wstring stamp){std::lock_guard<std::mutex> lock(mutex);enabled=true;folder=root;scope=stamp;configurePending=true;keys.clear();revisions.clear();invalidPages.clear();dirty.clear();dirtyBytes=0;capturePending=false;warmResult=0;Start();wake.notify_one();}
  void Suspend(){std::lock_guard<std::mutex> lock(mutex);enabled=false;++inputSerial;planPending=capturePending=false;keys.clear();warmResult=-1;wake.notify_one();}
  void Input(){inputAt=now();++inputSerial;wake.notify_one();}
  void Prime(std::vector<int> order,SnapshotArea a){
@@ -103,9 +103,10 @@ public:
  void Invalidate(int page){std::lock_guard<std::mutex> lock(mutex);++revisions[page];invalidPages.insert(page);keys.erase(page);cache.RemovePrefix(std::to_wstring(page)+L":");}
  bool Keep(std::wstring key,SnapshotArea a,Image pixels,uint64_t generation){
   std::lock_guard<std::mutex> lock(mutex);if(!enabled || generation!=epoch.load() || !pixels)return false;
-  int page=Page(key);if(!cache.PutShared(ResidentKey(key,a),pixels,generation,now())){++errors;return false;}
+  Frame f;f.key=key;f.area=a;f.pixels=pixels;f.epoch=generation;f.revision=revisions[Page(key)];if(!QueueSave(f))return false;
+  int page=Page(key);cache.PutShared(ResidentKey(key,a),pixels,generation,now());
   cache.RemovePrefix(std::to_wstring(page)+L":",ResidentKey(key,a));keys[page]=key;invalidPages.erase(page);
-  Frame f;f.key=key;f.area=a;f.pixels=pixels;f.epoch=generation;f.revision=revisions[page];QueueSave(f);Start();return true;
+  Start();return true;
  }
  bool Warm(std::wstring key,SnapshotArea a){std::lock_guard<std::mutex> lock(mutex);if(!enabled || warmResult.load()==1)return false;requestedCapture={};requestedCapture.key=key;requestedCapture.area=a;requestedCapture.epoch=epoch.load();requestedCapture.revision=revisions[Page(key)];requestedCapture.serial=inputSerial.load();capturePending=true;++requestSerial;warmResult=1;Start();wake.notify_one();return true;}
  void Stop(){ {std::lock_guard<std::mutex> lock(mutex);stop=true;capturePending=planPending=false;wake.notify_all();}if(worker.joinable())worker.join();}
