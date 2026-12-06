@@ -73,13 +73,17 @@ deskpages::SnapshotDisk diskSnapshots;
 size_t ResidentBudget(){MEMORYSTATUSEX m{};m.dwLength=sizeof(m);return GlobalMemoryStatusEx(&m)?size_t(std::max<uint64_t>(128ull<<20,std::min<uint64_t>(512ull<<20,m.ullTotalPhys/32))):128ull<<20;}
 deskpages::SnapshotCache residentSnapshots(ResidentBudget(),99);
 BOOL CALLBACK FindSnapshotIcons(HWND window,LPARAM data){HWND view=FindWindowExW(window,nullptr,L"SHELLDLL_DefView",nullptr);HWND icons=view?FindWindowExW(view,nullptr,L"SysListView32",nullptr):nullptr;if(icons){*reinterpret_cast<HWND*>(data)=icons;return FALSE;}return TRUE;}
+void PaintSnapshotIcons(HWND icons){
+ WinCheck(RedrawWindow(icons,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN)!=FALSE,"Paint current icon surface without forced erase");
+ Check(DwmFlush(),"Current icon paint fence");
+}
 deskpages::SnapshotPipeline::Image CaptureIdleImage(deskpages::SnapshotArea a){
  if(visible.load())return {};
  HWND icons=nullptr;FindSnapshotIcons(FindWindowW(L"Progman",nullptr),reinterpret_cast<LPARAM>(&icons));if(!icons)EnumWindows(FindSnapshotIcons,reinterpret_cast<LPARAM>(&icons));
  HWND owner=GetAncestor(icons,GA_ROOT);wchar_t cls[64]{};GetClassNameW(owner,cls,64);
  WinCheck(IsWindow(icons) && (std::wcscmp(cls,L"Progman")==0 || std::wcscmp(cls,L"WorkerW")==0),"Find idle desktop owner");
  DWORD_PTR before=0,after=0;WinCheck(SendMessageTimeoutW(icons,0x1004,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,400,&before)!=0,"Read idle icon count");
- Check(DwmFlush(),"Idle capture fence");++captureCalls;auto pixels=CaptureWindowPixels(owner,a.left,a.top,a.width,a.height);
+ PaintSnapshotIcons(icons);++captureCalls;auto pixels=CaptureWindowPixels(owner,a.left,a.top,a.width,a.height);
  WinCheck(SendMessageTimeoutW(icons,0x1004,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,400,&after)!=0 && before==after && !visible.load(),"Idle view changed during capture");
  if(before && deskpages::UniformFrame(pixels))throw std::runtime_error("Idle desktop image is blank");
  return std::make_shared<const std::vector<unsigned char>>(std::move(pixels));
@@ -153,8 +157,7 @@ class Renderer {
         // COM membership/positions do not prove that the redirected desktop
         // surface was repainted. Force a paint behind the opaque cover, without
         // requesting a background erase, before capture or live handoff.
-        WinCheck(RedrawWindow(iconWindow,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN)!=FALSE,"Paint verified target icons behind cover");
-        Check(DwmFlush(),"Target paint presentation fence");
+        PaintSnapshotIcons(iconWindow);
     }
     static LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp) {
         Renderer* self=reinterpret_cast<Renderer*>(GetWindowLongPtrW(window,GWLP_USERDATA));
@@ -335,7 +338,7 @@ public:
             if(reused){try{ValidateSourceRender(job.pixels);}catch(...){snapshotPipeline.Invalidate(std::stoi(job.sourceKey));reused=false;}}
             if(reused && generation!=snapshotEpoch.load())reused=false;
             if(reused)++sourceHits;
-            else {if(!job.sourceKey.empty())++snapshotMisses;generation=snapshotEpoch.load();job.pixels=Capture();}
+            else {if(!job.sourceKey.empty())++snapshotMisses;generation=snapshotEpoch.load();PaintSnapshotIcons(iconWindow);job.pixels=Capture();}
             ValidateSourceRender(job.pixels);
             DWORD_PTR count=0;WinCheck(SendMessageTimeoutW(iconWindow,0x1004,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,400,&count)!=0,"Read source desktop count");
             if(count>0 && deskpages::UniformFrame(job.pixels))throw std::runtime_error("Desktop window rendered blank; refusing a screen capture");
