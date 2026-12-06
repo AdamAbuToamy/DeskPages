@@ -28,7 +28,7 @@ public static class DeskPagesSnapshotScope {
   return ViewportStamp(icons);
  }
  public static string Hash(string context){
-  var b=new StringBuilder("DeskPagesSnapshot6|").Append(System.Globalization.CultureInfo.CurrentUICulture.Name).Append(context);
+  var b=new StringBuilder("DeskPagesSnapshot7|").Append(System.Globalization.CultureInfo.CurrentUICulture.Name).Append(context);
   var font=System.Drawing.SystemFonts.IconTitleFont;
   b.Append('|').Append(Environment.OSVersion.Version).Append('|').Append(font.Name).Append('|').Append(font.SizeInPoints).Append('|').Append(font.Style).Append('|').Append(SystemInformation.IconSize).Append('|').Append(SystemInformation.IconSpacingSize).Append('|').Append(SystemInformation.HighContrast);
   foreach(var screen in Screen.AllScreens){b.Append('|').Append(screen.DeviceName).Append(screen.WorkingArea).Append(screen.Bounds);uint x,y;if(GetDpiForMonitor(MonitorFromPoint(new Point{X=screen.Bounds.Left,Y=screen.Bounds.Top},2),0,out x,out y)==0)b.Append('|').Append(x).Append(':').Append(y);}

@@ -29,7 +29,7 @@ struct GraphicsFixture {
    PaintCounts counts;WinCheck(SetWindowSubclass(list,PaintObserver,1,reinterpret_cast<DWORD_PTR>(&counts))!=FALSE,"Observe owned icon-list paints");
    RedrawWindow(list,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_UPDATENOW);counts={};
    renderer.iconWindow=list;renderer.expectedIcons=0;renderer.PaintTarget();
-   WinCheck(counts.paint==0 && counts.erase==0,"Clean icon view was unnecessarily invalidated/erased at handoff");
+   WinCheck(counts.paint>0 && counts.erase==0,"Verified icon view was not repainted, or its background was unnecessarily erased");
    InvalidateRect(list,nullptr,FALSE);renderer.PaintTarget();
    WinCheck(counts.paint>0 && counts.erase==0,"Pending icon repaint was lost or forced to erase its background");
    RemoveWindowSubclass(list,PaintObserver,1);renderer.expectedIcons=-1;renderer.iconWindow=nullptr;

@@ -150,10 +150,10 @@ class Renderer {
         if(expectedIcons<0)return; // Synthetic test has its own background window.
         VerifyIconCount();
         WinCheck(IsWindowVisible(iconWindow)!=FALSE,"Original icon view is hidden");
-        // Refresh/layout already invalidated the changed regions. Drain only
-        // pending paints: invalidating + erasing the whole list at handoff
-        // needlessly wipes/repaints clean icons and can expose a refresh flash.
-        WinCheck(RedrawWindow(iconWindow,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN)!=FALSE,"Paint verified target icons behind cover");
+        // COM membership/positions do not prove that the redirected desktop
+        // surface was repainted. Force a paint behind the opaque cover, without
+        // requesting a background erase, before capture or live handoff.
+        WinCheck(RedrawWindow(iconWindow,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN)!=FALSE,"Paint verified target icons behind cover");
         Check(DwmFlush(),"Target paint presentation fence");
     }
     static LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp) {

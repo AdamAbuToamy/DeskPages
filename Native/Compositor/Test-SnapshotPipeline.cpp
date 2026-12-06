@@ -6,6 +6,23 @@ using namespace deskpages;
 static uint64_t Clock(){return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
 template<class F>void Wait(F ready){auto end=Clock()+5000;while(!ready() && Clock()<end)std::this_thread::sleep_for(std::chrono::milliseconds(2));assert(ready());}
 int main(){
+ // Protected neighbours must not trap obsolete versions of the current page.
+ {
+  SnapshotCache small(32,99);small.Protect({1,2});std::atomic<uint64_t> generation{1};
+  SnapshotArea a{0,0,2,2};
+  SnapshotPipeline warming(small,generation,Clock,[](std::wstring,std::wstring){},[](int){return L"";},
+   [](const std::wstring&,SnapshotArea)->SnapshotPipeline::Image{return {};},
+   [](const std::wstring&,SnapshotArea,const std::vector<unsigned char>&){},
+   [](SnapshotArea)->SnapshotPipeline::Image{return std::make_shared<const std::vector<unsigned char>>(16,42);});
+  warming.Configure(L"fixture",L"scope");Wait([&]{return !warming.Planning();});
+  assert(warming.Keep(L"2:neighbour",a,std::make_shared<const std::vector<unsigned char>>(16,91),1));
+  for(int revision=0;revision<200;revision++){
+   auto key=L"1:revision-"+std::to_wstring(revision);warming.warmResult=0;assert(warming.Warm(key,a));
+   Wait([&]{return warming.warmResult.load()!=1;});assert(warming.warmResult==2);
+   assert(small.GetShared(ResidentKey(key,a),1,Clock()));assert(small.Count()==2 && small.Bytes()==32);
+   assert(small.GetShared(ResidentKey(L"2:neighbour",a),1,Clock()));
+  }
+ }
  // Recent input must cancel captures, not starve safe disk restoration.
  {
   SnapshotCache cold(64,99);std::atomic<uint64_t> generation{1};

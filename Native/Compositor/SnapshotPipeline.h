@@ -55,7 +55,7 @@ private:
      {std::lock_guard<std::mutex> lock(mutex);int page=Page(f.key);
       if(enabled && image && f.epoch==epoch.load() && revision==revisions[page] && serial==inputSerial.load()){
        f.pixels=image;accepted=QueueSave(f);
-       if(accepted){cache.PutShared(ResidentKey(f.key,f.area),image,f.epoch,now());keys[page]=f.key;invalidPages.erase(page);++captures;}
+       if(accepted){cache.RemovePrefix(std::to_wstring(page)+L":",ResidentKey(f.key,f.area));cache.PutShared(ResidentKey(f.key,f.area),image,f.epoch,now());keys[page]=f.key;invalidPages.erase(page);++captures;}
       }
      }
      warmResult=accepted?2:-1;
@@ -106,8 +106,8 @@ public:
  bool Keep(std::wstring key,SnapshotArea a,Image pixels,uint64_t generation){
   std::lock_guard<std::mutex> lock(mutex);if(!enabled || generation!=epoch.load() || !pixels)return false;
   Frame f;f.key=key;f.area=a;f.pixels=pixels;f.epoch=generation;f.revision=revisions[Page(key)];if(!QueueSave(f))return false;
-  int page=Page(key);cache.PutShared(ResidentKey(key,a),pixels,generation,now());
-  cache.RemovePrefix(std::to_wstring(page)+L":",ResidentKey(key,a));keys[page]=key;invalidPages.erase(page);
+  int page=Page(key);cache.RemovePrefix(std::to_wstring(page)+L":",ResidentKey(key,a));
+  cache.PutShared(ResidentKey(key,a),pixels,generation,now());keys[page]=key;invalidPages.erase(page);
   Start();return true;
  }
  bool Warm(std::wstring key,SnapshotArea a){std::lock_guard<std::mutex> lock(mutex);if(!enabled || warmResult.load()==1)return false;requestedCapture={};requestedCapture.key=key;requestedCapture.area=a;requestedCapture.epoch=epoch.load();requestedCapture.revision=revisions[Page(key)];requestedCapture.serial=inputSerial.load();capturePending=true;++requestSerial;warmResult=1;Start();wake.notify_one();return true;}

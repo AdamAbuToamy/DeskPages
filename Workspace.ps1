@@ -349,7 +349,7 @@ function Get-DpGridLayoutIcons {param([object[]]$Saved,[object[]]$Current)
     $ox=$p.Left+[int]$rx;$oy=$p.Top+[int]$ry
     $maxX=[Math]::Floor(($p.Right-1-$ox)/$sx);$maxY=[Math]::Floor(($p.Bottom-1-$oy)/$sy)
     if($maxX -lt 0 -or $maxY -lt 0){throw 'Primary grid has insufficient space. Saved layouts were preserved.'}
-    $copies=@($Saved | ForEach-Object {Copy-DpData $_});$pending=@(foreach($icon in $copies){
+    $copies=@(Copy-DpData $Saved);$pending=@(foreach($icon in $copies){
         $x=$ox+$sx*[Math]::Max(0,[Math]::Min($maxX,[Math]::Round(($icon.X-$ox)/$sx,0,[MidpointRounding]::AwayFromZero)))
         $y=$oy+$sy*[Math]::Max(0,[Math]::Min($maxY,[Math]::Round(($icon.Y-$oy)/$sy,0,[MidpointRounding]::AwayFromZero)))
         [PSCustomObject]@{Icon=$icon;X=[int]$x;Y=[int]$y;Distance=([Math]::Abs($icon.X-$x)+[Math]::Abs($icon.Y-$y))}
@@ -374,8 +374,9 @@ function Get-DpScopedLayoutIcons {param([object[]]$Saved,[object[]]$Current)
     if($null -eq $w -or -not $w.PSObject.Properties['PrimaryOnly'] -or -not $w.PrimaryOnly){return $Saved}
     $screens=@(Get-DpMonitorGeometry);$primary=@($screens | Where-Object Primary | Select-Object -First 1)
     if($primary.Count -ne 1){throw 'Primary screen geometry unavailable; saved layouts preserved.'}
-    $p=$primary[0];$map=@{};foreach($icon in $Saved){$map[[string]$icon.Key]=Copy-DpData $icon}
-    foreach($icon in $Current){if(-not $map.ContainsKey([string]$icon.Key)){$map[[string]$icon.Key]=Copy-DpData $icon}}
+    $p=$primary[0];$map=@{};foreach($icon in @(Copy-DpData $Saved)){$map[[string]$icon.Key]=$icon}
+    $missing=@($Current | Where-Object {-not $map.ContainsKey([string]$_.Key)})
+    if($missing.Count){foreach($icon in @(Copy-DpData $missing)){$map[[string]$icon.Key]=$icon}}
     # Keep valid primary positions and fit displaced icons onto Primary only.
     $spacing=[DeskPagesLayout]::Spacing($script:originalDesktop);$placed=[Collections.Generic.List[object]]::new();$outside=[Collections.Generic.List[object]]::new()
     foreach($icon in @($map.Values | Sort-Object Key)){

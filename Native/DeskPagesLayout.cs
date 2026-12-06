@@ -241,6 +241,35 @@ public static class DeskPagesLayout
         finally { Marshal.ReleaseComObject(viewObject); }
     }
 
+    public static byte[] ValidateCurrentItemId(string id){
+        byte[] bytes=Convert.FromBase64String(id);
+        if(bytes.Length<4 || bytes.Length>1048576)throw new ArgumentException("Invalid current item identity.");
+        int offset=0,items=0;
+        while(offset+2<=bytes.Length){
+            int size=bytes[offset]|(bytes[offset+1]<<8);
+            if(size==0){if(items>0 && offset+2==bytes.Length)return bytes;break;}
+            if(size<2 || size>bytes.Length-offset-2)break;
+            offset+=size;items++;
+        }
+        throw new ArgumentException("Invalid current item identity.");
+    }
+    // Identities come from the immediately verified current view. Reuse its
+    // PIDLs instead of enumerating every item over COM a second time.
+    public static int RestoreCurrent(object desktop,string[] ids,int[] xs,int[] ys){
+        if(ids.Length!=xs.Length || ids.Length!=ys.Length || ids.Length>50000)throw new ArgumentException("Invalid current layout data.");
+        if(ids.Length==0)return 0;
+        var allocated=new List<IntPtr>();var positions=new Point[ids.Length];var unique=new HashSet<string>(StringComparer.Ordinal);object viewObject=null;
+        try{
+            for(int i=0;i<ids.Length;i++){
+                if(!unique.Add(ids[i]))throw new ArgumentException("Duplicate current item identity.");
+                byte[] bytes=ValidateCurrentItemId(ids[i]);IntPtr pidl=Marshal.AllocCoTaskMem(bytes.Length);allocated.Add(pidl);Marshal.Copy(bytes,0,pidl,bytes.Length);
+                positions[i]=new Point{X=xs[i],Y=ys[i]};
+            }
+            viewObject=GetView(desktop);
+            Check(((IView)viewObject).SelectAndPositionItems((uint)ids.Length,allocated.ToArray(),positions,0x80));
+            return ids.Length;
+        }finally{foreach(IntPtr pidl in allocated)Marshal.FreeCoTaskMem(pidl);if(viewObject!=null)Marshal.ReleaseComObject(viewObject);}
+    }
     public static int Restore(
         object desktop, string[] ids, int[] xs, int[] ys)
     {

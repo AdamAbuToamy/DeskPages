@@ -5,7 +5,8 @@ using System;
 public class LayoutPoint {public string Id,Key,Name;public int X,Y;}
 public static class OriginalDesktopReader {public static LayoutPoint[] Icons;public static LayoutPoint[] Read(object unused){return Icons;}}
 public static class DeskPagesLayout {
- public static int Calls,Count;public static bool Reject;
+ public static int Calls,Count,FastCalls;public static bool Reject;
+ public static int RestoreCurrent(object unused,string[] ids,int[] xs,int[] ys){FastCalls++;return Restore(unused,ids,xs,ys);}
  public static int Restore(object unused,string[] ids,int[] xs,int[] ys){
   Calls++;Count=ids.Length;if(!Reject)for(int i=0;i<ids.Length;i++)foreach(var icon in OriginalDesktopReader.Icons)if(icon.Id==ids[i]){icon.X=xs[i];icon.Y=ys[i];}return ids.Length;
  }
@@ -25,7 +26,7 @@ try{
  $failed=$false;try{$null=Restore-DpPageLayout 1 -AllowMixed $true -PassThru}catch{$failed=$_.ToString().Contains('mixed view')}
  if(-not $failed){throw 'Mixed view was published for rendering'}
  $a.X=50;Restore-DpPageLayout 1
- if([DeskPagesLayout]::Calls -ne 1 -or [DeskPagesLayout]::Count -ne 1 -or $a.X -ne 10){throw 'Only the moved icon should be restored'}
+ if([DeskPagesLayout]::Calls -ne 1 -or [DeskPagesLayout]::FastCalls -ne 1 -or [DeskPagesLayout]::Count -ne 1 -or $a.X -ne 10){throw 'Only the moved icon should be restored through the current-identity batch'}
  [DeskPagesLayout]::Reject=$true;$a.X=50;$failed=$false
  try{Restore-DpPageLayout 1}catch{$failed=$_.ToString().Contains('Windows did not retain')}
  if(-not $failed){throw 'Rejected placement bypassed position verification'}

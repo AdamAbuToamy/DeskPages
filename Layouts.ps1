@@ -112,10 +112,9 @@ function Restore-DpPageLayout {
     })
     if($script:hostReady){try{[DeskPagesStartupGate]::Log('layout placement: targets='+$targets.Count+'; moved='+$moved.Count)}catch{}}
     if ($moved.Count) {
-        $null=[DeskPagesLayout]::Restore($script:originalDesktop,
-            [string[]]@($moved | ForEach-Object {$_.Id}),
-            [int[]]@($moved | ForEach-Object {$_.X}),
-            [int[]]@($moved | ForEach-Object {$_.Y}))
+        $ids=[string[]]@($moved | ForEach-Object {$_.Id});$xs=[int[]]@($moved | ForEach-Object {$_.X});$ys=[int[]]@($moved | ForEach-Object {$_.Y})
+        if([DeskPagesLayout].GetMethod('RestoreCurrent')){$null=[DeskPagesLayout]::RestoreCurrent($script:originalDesktop,$ids,$xs,$ys)}
+        else{$null=[DeskPagesLayout]::Restore($script:originalDesktop,$ids,$xs,$ys)}
     }
     if ($targets.Count) {
         $positions=[Diagnostics.Stopwatch]::StartNew();$positioned=$false
