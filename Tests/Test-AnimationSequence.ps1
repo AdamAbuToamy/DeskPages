@@ -30,7 +30,9 @@ try {
     function Set-DpFilePage {param($Page,$Commit,$RegisterNew,[bool]$PersistMembership=$true) if($RegisterNew -eq $false -and $PersistMembership){throw 'Target preparation redundantly persisted unverified membership'};[DeskPagesHost]::Events.Add('visibility:'+ $Page)}
     function Set-DpSystemIcons {param($Page) return $false}
     function Refresh-DpDesktop {}
-    function Restore-DpPageLayout {param($Page) [DeskPagesHost]::Events.Add('layout:'+ $Page)}
+    function Restore-DpPageLayout {param($Page) [DeskPagesHost]::Events.Add('layout:'+ $Page)
+        if($script:case -eq 'VerifiedReady'){return [PSCustomObject]@{Page=$Page;Verified=$true;Icons=@(for($i=0;$i -lt $script:targetCount;$i++){[PSCustomObject]@{Key=('target-'+$i)}})}}
+    }
     function Confirm-DpAnimationView {param($Page)
         [DeskPagesHost]::Events.Add('verify-target')
         if($script:rejectTarget){throw 'Target includes a source icon or lacks an expected target icon.'}
@@ -39,12 +41,12 @@ try {
     function Try-DpCachedPreview {param($Source,$Target,$Direction)
         if($script:previewHit){[DeskPagesHost]::Events.Add('cached-preview');[DeskPagesAnimation]::IsVisible=$true;return $true};return $false
     }
-    foreach($case in @('Populated','Empty','MixedRejected','CachedReady','CachedMiss','CachedRejected','CachedCheckpointRejected','PresentationLost','CachedPresentationLost')){
+    foreach($case in @('Populated','Empty','MixedRejected','CachedReady','VerifiedReady','CachedMiss','CachedRejected','CachedCheckpointRejected','PresentationLost','CachedPresentationLost')){
         $script:DpStore=$root;$script:DpManifest=Join-Path $root 'pages.xml'
         $script:DpSuspended=$false;$script:hostReady=$true
         $script:DpState=[PSCustomObject]@{Current=1;Pages=@(1,2);Items=@()}
         $script:targetCount=3;if($case -eq 'Empty'){$script:targetCount=0}
-        $script:rejectSource=$case -eq 'CachedCheckpointRejected';$script:previewHit=$case -in @('CachedReady','CachedRejected','CachedCheckpointRejected','CachedPresentationLost');$script:rejectTarget=$case -in @('MixedRejected','CachedRejected')
+        $script:rejectSource=$case -eq 'CachedCheckpointRejected';$script:previewHit=$case -in @('CachedReady','VerifiedReady','CachedRejected','CachedCheckpointRejected','CachedPresentationLost');$script:rejectTarget=$case -in @('MixedRejected','CachedRejected')
         [DeskPagesHost]::RejectFinish=$case -in @('PresentationLost','CachedPresentationLost')
         [DeskPagesHost]::Events.Clear();Save-DpState
         $failed=$false;try {Invoke-DpPageTransaction -Page 2} catch {$failed=$true}
@@ -54,6 +56,7 @@ try {
         }else{
             $expected=@('source-layout','visibility:1','source-picture','visibility:2','layout:2','verify-target',('confirmed:'+$script:targetCount),'play')
             if($script:previewHit){$expected=@('cached-preview','source-layout','visibility:1','visibility:2','layout:2','verify-target',('confirmed:'+$script:targetCount),'play')}
+            if($case -eq 'VerifiedReady'){$expected=@($expected | Where-Object {$_ -ne 'verify-target'})}
             if([DeskPagesHost]::RejectFinish){$expected+=@('abort')}
             if($failed -or ($events -join '|') -ne ($expected -join '|') -or $script:DpState.Current -ne 2){throw ('Wrong sequence: '+($events -join '|'))}
             if([DeskPagesHost]::RejectFinish -and ((Read-DpManifest $script:DpManifest).Current -ne 2 -or (Test-Path (Join-Path $root 'transition.xml')))){throw 'Presentation failure disturbed the committed page.'}

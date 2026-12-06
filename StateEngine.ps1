@@ -96,11 +96,13 @@ function Invoke-DpPageTransaction {
             Write-DpNavigationPhase $(if($viewReady){'view-already-ready'}else{'view-refreshed'}) $phaseClock $source $Page
         }else{Refresh-DpDesktop}
         Write-DpNavigationPhase 'refresh' $phaseClock $source $Page
-        Restore-DpPageLayout $Page
+        $restoredView=Restore-DpPageLayout $Page -PassThru
         Write-DpNavigationPhase 'target-layout' $phaseClock $source $Page
         Invoke-DpFaultPoint 'LayoutApplied'
         if ($Animate -and $script:hostReady -and [DeskPagesAnimation]::IsVisible) {
-            $targetIcons=@(Confirm-DpAnimationView -Page $Page)
+            if($null -ne $restoredView -and $restoredView.Verified -and [int]$restoredView.Page -eq $Page){
+                $targetIcons=@($restoredView.Icons)
+            }else{$targetIcons=@(Confirm-DpAnimationView -Page $Page)}
             if(Get-Command Set-DpSnapshotTarget -ErrorAction SilentlyContinue){Set-DpSnapshotTarget -Page $Page -Icons $targetIcons}
             [DeskPagesHost]::ConfirmAnimationTarget($targetIcons.Count)
         }

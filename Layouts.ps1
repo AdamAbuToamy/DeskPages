@@ -79,7 +79,7 @@ function Resolve-DpLayoutTargets {
 }
 
 function Restore-DpPageLayout {
-    param([int]$Page,[bool]$AllowMixed=$false)
+    param([int]$Page,[bool]$AllowMixed=$false,[switch]$PassThru)
     $path = Join-Path $script:DpLayoutStore "page-$Page.xml"
     $saved=@()
     if (Test-Path -LiteralPath $path) {
@@ -95,7 +95,7 @@ function Restore-DpPageLayout {
     $settle=[Diagnostics.Stopwatch]::StartNew()
     while($settle.ElapsedMilliseconds -lt 5000) {
         $now=@([OriginalDesktopReader]::Read($script:originalDesktop))
-        $signature=($now | ForEach-Object {$_.Key} | Sort-Object) -join "`n"
+        $signature=($now | Sort-Object Key | ForEach-Object {"$($_.Key)|$($_.X)|$($_.Y)"}) -join "`n"
         try {if(-not $AllowMixed){Assert-DpPageView -Page $Page -Icons $now};$valid=$true} catch {$valid=$false}
         if ($valid -and $signature -eq $lastSignature) {$ready=$true;break}
         $lastSignature=$signature
@@ -118,6 +118,7 @@ function Restore-DpPageLayout {
     }
     if ($targets.Count) {
         $positions=[Diagnostics.Stopwatch]::StartNew();$positioned=$false
+        $lastPositionSignature=$signature
         while($positions.ElapsedMilliseconds -lt 1200){
             $actual=@([OriginalDesktopReader]::Read($script:originalDesktop))
             $byId=@{};foreach($icon in $actual){$byId[$icon.Id]=$icon}
@@ -126,12 +127,22 @@ function Restore-DpPageLayout {
                 $icon=$byId[$target.Id]
                 if ($null -eq $icon -or [Math]::Abs($icon.X-$target.X) -gt 2 -or [Math]::Abs($icon.Y-$target.Y) -gt 2) {$positioned=$false;break}
             }
-            if($positioned){break}
+            if($positioned){
+                if(-not $PassThru){break}
+                $positionSignature=($actual | Sort-Object Key | ForEach-Object {"$($_.Key)|$($_.X)|$($_.Y)"}) -join "`n"
+                if($positionSignature -eq $lastPositionSignature){break}
+                $lastPositionSignature=$positionSignature;$positioned=$false
+            }else{$lastPositionSignature=$null}
             Start-Sleep -Milliseconds 20
         }
         if(-not $positioned){throw 'Windows did not retain the requested icon positions. Turn off Auto arrange icons; no saved layout was overwritten.'}
     }
-
+    if($PassThru){
+        if($AllowMixed){throw 'A mixed view cannot be published as a verified page.'}
+        $verified=@(if($targets.Count){$actual}else{$now})
+        Assert-DpPageView -Page $Page -Icons $verified -VerifyPhysical
+        return [PSCustomObject]@{Page=$Page;Verified=$true;Icons=$verified}
+    }
 }
 
 function Set-DeskPage {

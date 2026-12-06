@@ -20,6 +20,10 @@ try{
  [PSCustomObject]@{Page=1;Icons=@($a,$b)}|Export-Clixml (Join-Path $root 'page-1.xml')
  Restore-DpPageLayout 1
  if([DeskPagesLayout]::Calls -ne 0){throw 'Already positioned icons were needlessly moved/repainted'}
+ $view=Restore-DpPageLayout 1 -PassThru
+ if(-not $view.Verified -or $view.Page -ne 1 -or @($view.Icons).Count -ne 2){throw 'Settled and positioned view was not published for the renderer'}
+ $failed=$false;try{$null=Restore-DpPageLayout 1 -AllowMixed $true -PassThru}catch{$failed=$_.ToString().Contains('mixed view')}
+ if(-not $failed){throw 'Mixed view was published for rendering'}
  $a.X=50;Restore-DpPageLayout 1
  if([DeskPagesLayout]::Calls -ne 1 -or [DeskPagesLayout]::Count -ne 1 -or $a.X -ne 10){throw 'Only the moved icon should be restored'}
  [DeskPagesLayout]::Reject=$true;$a.X=50;$failed=$false

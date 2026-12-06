@@ -10,3 +10,4 @@ Local checks: real owned Win32 scrollbar offsets change scene identity; 1,200 un
 Clean Windows validation, stress, Defender and exact payload checks are required before installation. Real user-desktop navigation, startup recapture and visual flicker require post-install measurements. Fixture results do not establish sub-50ms latency, a physical Windows reboot, hours-long endurance or elimination of visible flicker. Unsigned Alpha installer.
 
 WinEvent definitions: https://learn.microsoft.com/en-us/windows/win32/winauto/event-constants
+The verified view from layout settling is passed directly to animation confirmation, avoiding a second full settle loop. Two matching position/membership samples, final physical checks and native icon-count verification remain enforced; mixed views cannot be published.
