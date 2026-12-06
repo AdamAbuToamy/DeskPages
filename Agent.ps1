@@ -365,6 +365,11 @@ try {
                     }
                 }finally{$picker.Dispose()}
             }
+            elseif ($Code -eq 9004) {
+                # First host action: establish the actual scene before the
+                # finally block primes pages or Poll can open the disk store.
+                Sync-DpSnapshotScene
+            }
             elseif ($Code -eq 9003) {
                 Start-Process notepad.exe -ArgumentList ('"'+(Join-Path $script:DpStore 'agent.log')+'"')
             }

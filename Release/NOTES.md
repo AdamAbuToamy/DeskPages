@@ -11,3 +11,5 @@ Clean Windows validation, stress, Defender and exact payload checks are required
 
 WinEvent definitions: https://learn.microsoft.com/en-us/windows/win32/winauto/event-constants
 The verified view from layout settling is passed directly to animation confirmation, avoiding a second full settle loop. Two matching position/membership samples, final physical checks and native icon-count verification remain enforced; mixed views cannot be published.
+
+The first host action now supplies tracked rows and the real scene context before page priming/store configuration. This prevents a temporary empty-context scope from turning the first background warm into an unnecessary capture. Production startup-action regression failed before this ordering fix and passed afterward.
