@@ -43,6 +43,7 @@ function Protect-DpMonitorArrangement {param([int]$Page,[object[]]$Icons)
     $path=Join-Path $script:DpLayoutStore "page-$Page.xml"
     if(-not(Test-Path -LiteralPath $path)){return $Icons}
     $saved=@((Import-Clixml -LiteralPath $path).Icons)
+    if(Get-Command Get-DpScopedLayoutIcons -ErrorAction SilentlyContinue){$saved=@(Get-DpScopedLayoutIcons -Saved $saved -Current $Icons)}
     $targets=@(Resolve-DpLayoutTargets -Saved $saved -Current $Icons)
     $byId=@{};foreach($icon in $Icons){$byId[$icon.Id]=$icon}
     foreach($target in $targets){

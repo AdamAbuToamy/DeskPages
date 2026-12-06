@@ -3,5 +3,5 @@
 [assembly:AssemblyProduct("DeskPages")]
 [assembly:AssemblyCompany("Adam Abu Toamy")]
 [assembly:AssemblyCopyright("Copyright © 2026 Adam Abu Toamy")]
-[assembly:AssemblyVersion("0.8.47.0")]
-[assembly:AssemblyFileVersion("0.8.47.0")]
+[assembly:AssemblyVersion("0.8.48.0")]
+[assembly:AssemblyFileVersion("0.8.48.0")]

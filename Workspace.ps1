@@ -334,6 +334,41 @@ function Get-DpPageScreens {
     if(-not $screens.Count){throw 'Page display unavailable; saved layouts preserved.'}
     return $screens
 }
+function Get-DpGridLayoutIcons {param([object[]]$Saved,[object[]]$Current)
+    $w=$script:DpState.Workspace
+    if($null -eq $w -or -not $w.PSObject.Properties['PrimaryOnly'] -or -not $w.PrimaryOnly -or -not ([DeskPagesLayout].GetMethod('SnapToGrid'))){return $Saved}
+    if(-not [DeskPagesLayout]::SnapToGrid($script:originalDesktop)){return $Saved}
+    $p=@(Get-DpMonitorGeometry | Where-Object Primary | Select-Object -First 1)
+    if($p.Count -ne 1){return $Saved};$p=$p[0]
+    $visible=@($Current | Where-Object {$_.X -ge $p.Left -and $_.X -lt $p.Right -and $_.Y -ge $p.Top -and $_.Y -lt $p.Bottom})
+    if(-not $visible.Count){return $Saved}
+    $spacing=[DeskPagesLayout]::Spacing($script:originalDesktop);$sx=$spacing.X;$sy=$spacing.Y
+    if($sx -lt 16 -or $sy -lt 16){throw 'Invalid Explorer icon spacing; saved layouts preserved.'}
+    $rx=@($visible | ForEach-Object {(([int]$_.X-$p.Left)%$sx+$sx)%$sx} | Group-Object | Sort-Object @{Expression='Count';Descending=$true},Name)[0].Name
+    $ry=@($visible | ForEach-Object {(([int]$_.Y-$p.Top)%$sy+$sy)%$sy} | Group-Object | Sort-Object @{Expression='Count';Descending=$true},Name)[0].Name
+    $ox=$p.Left+[int]$rx;$oy=$p.Top+[int]$ry
+    $maxX=[Math]::Floor(($p.Right-1-$ox)/$sx);$maxY=[Math]::Floor(($p.Bottom-1-$oy)/$sy)
+    if($maxX -lt 0 -or $maxY -lt 0){throw 'Primary grid has insufficient space. Saved layouts were preserved.'}
+    $copies=@($Saved | ForEach-Object {Copy-DpData $_});$pending=@(foreach($icon in $copies){
+        $x=$ox+$sx*[Math]::Max(0,[Math]::Min($maxX,[Math]::Round(($icon.X-$ox)/$sx,0,[MidpointRounding]::AwayFromZero)))
+        $y=$oy+$sy*[Math]::Max(0,[Math]::Min($maxY,[Math]::Round(($icon.Y-$oy)/$sy,0,[MidpointRounding]::AwayFromZero)))
+        [PSCustomObject]@{Icon=$icon;X=[int]$x;Y=[int]$y;Distance=([Math]::Abs($icon.X-$x)+[Math]::Abs($icon.Y-$y))}
+    })
+    $used=@{}
+    foreach($entry in @($pending | Sort-Object Distance,@{Expression={$_.Icon.Key}})){
+        $x=$entry.X;$y=$entry.Y
+        if($used.ContainsKey("$x,$y")){
+            $free=@(@(for($cx=0;$cx -le $maxX;$cx++){for($cy=0;$cy -le $maxY;$cy++){
+                $xx=$ox+$cx*$sx;$yy=$oy+$cy*$sy
+                if(-not $used.ContainsKey("$xx,$yy")){[PSCustomObject]@{X=$xx;Y=$yy;Distance=([Math]::Pow($xx-$entry.Icon.X,2)+[Math]::Pow($yy-$entry.Icon.Y,2))}}
+            }}) | Sort-Object Distance,X,Y | Select-Object -First 1)
+            if(-not $free.Count){throw 'Primary grid has insufficient space. Saved layouts were preserved.'}
+            $x=$free[0].X;$y=$free[0].Y
+        }
+        $used["$x,$y"]=$true;$entry.Icon.X=[int]$x;$entry.Icon.Y=[int]$y
+    }
+    return $copies
+}
 function Get-DpScopedLayoutIcons {param([object[]]$Saved,[object[]]$Current)
     $w=$script:DpState.Workspace
     if($null -eq $w -or -not $w.PSObject.Properties['PrimaryOnly'] -or -not $w.PrimaryOnly){return $Saved}
@@ -351,7 +386,7 @@ function Get-DpScopedLayoutIcons {param([object[]]$Saved,[object[]]$Current)
     foreach($icon in $outside){$g=@($p.Left,$p.Top,$p.Left,$p.Top,$p.Right,$p.Bottom);$target=Resolve-DpNewItemPosition -Geometry $g -SpacingX $spacing.X -SpacingY $spacing.Y -Occupied $placed.ToArray()
         if($null -eq $target){throw 'Primary screen has insufficient space. Saved layouts were preserved.'};$icon.X=$target.X;$icon.Y=$target.Y;$placed.Add($icon)
     }
-    return @($map.Values)
+    return @(Get-DpGridLayoutIcons -Saved @($map.Values) -Current $Current)
 }
 
 function Get-DpGroupsEnabled {

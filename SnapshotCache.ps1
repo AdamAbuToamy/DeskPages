@@ -9,11 +9,15 @@
 function Initialize-DpSnapshotLayouts {
     # Startup/workspace restoration only; never read layouts on the input path.
     $script:DpLastLayoutSignature=@{}
+    $current=@()
+    $grid=Get-Command Get-DpGridLayoutIcons -ErrorAction SilentlyContinue
+    if($grid){$current=@([OriginalDesktopReader]::Read($script:originalDesktop))}
     foreach($file in @(Get-ChildItem -LiteralPath $script:DpLayoutStore -Filter 'page-*.xml' -ErrorAction SilentlyContinue)){
         try{
             $layout=Import-Clixml -LiteralPath $file.FullName
             if($file.BaseName -ne ('page-'+[int]$layout.Page)){continue}
-            $script:DpLastLayoutSignature[[int]$layout.Page]=(@($layout.Icons) | Sort-Object -Property @('Key','Name') | ForEach-Object {"$($_.Key)|$($_.Name)|$($_.X)|$($_.Y)"}) -join "`n"
+            $icons=@($layout.Icons);if($grid){$icons=@(Get-DpGridLayoutIcons -Saved $icons -Current $current)}
+            $script:DpLastLayoutSignature[[int]$layout.Page]=($icons | Sort-Object -Property @('Key','Name') | ForEach-Object {"$($_.Key)|$($_.Name)|$($_.X)|$($_.Y)"}) -join "`n"
         }catch{Write-DpLog ('Saved screenshot geometry unavailable: '+$file.Name)}
     }
 }
