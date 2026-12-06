@@ -91,7 +91,10 @@ function Invoke-DpPageTransaction {
         # Pages 2+ share hidden system-icon state. Their file membership still
         # changes and Explorer notifications alone can leave the prior view.
         # The opaque source cover stays presented throughout refresh/restore.
-        Refresh-DpDesktop
+        if(Get-Command Update-DpTargetView -ErrorAction SilentlyContinue){
+            $viewReady=Update-DpTargetView -Page $Page
+            Write-DpNavigationPhase $(if($viewReady){'view-already-ready'}else{'view-refreshed'}) $phaseClock $source $Page
+        }else{Refresh-DpDesktop}
         Write-DpNavigationPhase 'refresh' $phaseClock $source $Page
         Restore-DpPageLayout $Page
         Write-DpNavigationPhase 'target-layout' $phaseClock $source $Page

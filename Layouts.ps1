@@ -104,11 +104,17 @@ function Restore-DpPageLayout {
     if (-not $ready) {throw 'Explorer did not finish displaying the expected page. Saved layouts were preserved.'}
     if(Get-Command Get-DpScopedLayoutIcons -ErrorAction SilentlyContinue){$saved=@(Get-DpScopedLayoutIcons -Saved $saved -Current $now)}
     $targets = @(Resolve-DpLayoutTargets -Saved $saved -Current $now)
-    if ($targets.Count) {
+    $byId=@{};foreach($icon in $now){$byId[$icon.Id]=$icon}
+    $moved=@($targets | Where-Object {
+        $icon=$byId[$_.Id]
+        $null -eq $icon -or [Math]::Abs($icon.X-$_.X) -gt 2 -or [Math]::Abs($icon.Y-$_.Y) -gt 2
+    })
+    if($script:hostReady){try{[DeskPagesStartupGate]::Log('layout placement: targets='+$targets.Count+'; moved='+$moved.Count)}catch{}}
+    if ($moved.Count) {
         $null=[DeskPagesLayout]::Restore($script:originalDesktop,
-            [string[]]@($targets | ForEach-Object {$_.Id}),
-            [int[]]@($targets | ForEach-Object {$_.X}),
-            [int[]]@($targets | ForEach-Object {$_.Y}))
+            [string[]]@($moved | ForEach-Object {$_.Id}),
+            [int[]]@($moved | ForEach-Object {$_.X}),
+            [int[]]@($moved | ForEach-Object {$_.Y}))
     }
     if ($targets.Count) {
         $positions=[Diagnostics.Stopwatch]::StartNew();$positioned=$false
@@ -176,6 +182,21 @@ function Assert-DpPhysicalPage {
             throw 'Physical file visibility does not match the target page; transition blocked.'
         }
     }
+}
+function Update-DpTargetView {
+    param([int]$Page)
+    # Attribute/namespace notifications may already have completed. Refreshing
+    # a verified view again rebuilds clean icons and restarts asynchronous work.
+    try{
+        $icons=@([OriginalDesktopReader]::Read($script:originalDesktop))
+        Assert-DpPageView -Page $Page -Icons $icons -VerifyPhysical
+        return $true
+    }catch{
+        # A stale, partial or unavailable view keeps the original refresh path.
+        # Restore/settling and final verification still run before committing.
+    }
+    Refresh-DpDesktop
+    return $false
 }
 function Confirm-DpAnimationView {
     param([int]$Page)

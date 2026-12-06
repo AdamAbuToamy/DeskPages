@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -24,7 +24,7 @@ public sealed class DeskPagesSnapshotSession:IDisposable {
     public string PageStamp(int page){return catalog.Digest(page);}
     void InvalidatePages(int[] values){if(disposed)return;foreach(int page in values)DeskPagesAnimation.InvalidateSnapshotPage(page);if(Array.IndexOf(values,Volatile.Read(ref currentPage))>=0)RequestCheck();}
     void FileChanged(string path){catalog.FileChanged(path,Volatile.Read(ref currentPage));}
-    public void ScheduleWarm(string key){if(string.IsNullOrEmpty(key)){RequestCheck(forceWarm);return;}if(DeskPagesAnimation.ScheduleWarmSnapshot(key))warmingKey=key;else{retryAt=Now+100;RequestCheck(forceWarm);}}
+    public void ScheduleWarm(string key){if(string.IsNullOrEmpty(key)){RequestCheck(forceWarm);return;}if(DeskPagesAnimation.ScheduleWarmSnapshot(key)){warmingKey=key;DeskPagesStartupGate.Log("snapshot background capture queued; page="+key.Split(':')[0]+"; pixelHint="+forceWarm);}else{retryAt=Now+100;RequestCheck(forceWarm);}}
     public void SceneContext(string value){value=value??"";if(sceneContext!=value){sceneContext=value;Invalidate();}}
     public bool EnsureScene(){
         if(!Enabled)return false;
@@ -37,7 +37,7 @@ public sealed class DeskPagesSnapshotSession:IDisposable {
             var acl=new System.Security.AccessControl.DirectorySecurity();acl.SetAccessRuleProtection(true,false);
             var inherit=System.Security.AccessControl.InheritanceFlags.ContainerInherit|System.Security.AccessControl.InheritanceFlags.ObjectInherit;
             foreach(var sid in new[]{System.Security.Principal.WindowsIdentity.GetCurrent().User,new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid,null)})acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(sid,System.Security.AccessControl.FileSystemRights.FullControl,inherit,System.Security.AccessControl.PropagationFlags.None,System.Security.AccessControl.AccessControlType.Allow));
-            Directory.SetAccessControl(folder,acl);DeskPagesAnimation.ConfigureSnapshotStore(folder,next);storeReady=true;
+            Directory.SetAccessControl(folder,acl);storeReady=true;
         }
         if(scope!=next){DeskPagesAnimation.InvalidateSnapshots();DeskPagesAnimation.ConfigureSnapshotStore(Path.Combine(Folder,"Snapshots"),next);readyKeys.Clear();scope=next;DeskPagesStartupGate.Log("snapshot scene changed; encrypted records validated by scope");}
         else if(verifySignal)DeskPagesStartupGate.Log("snapshot scene notification validated unchanged; resident and persistent images retained");
@@ -80,13 +80,16 @@ public sealed class DeskPagesSnapshotSession:IDisposable {
     }
     void RefreshHook(){uint pid;GetWindowThreadProcessId(FindWindowW("Progman",null),out pid);if(pid==explorerPid && hook!=IntPtr.Zero)return;
         if(hook!=IntPtr.Zero)UnhookWinEvent(hook);explorerPid=pid;
-        hook=pid==0?IntPtr.Zero:SetWinEventHook(0x8000,0x8018,IntPtr.Zero,callback,pid,0,2);
+        hook=pid==0?IntPtr.Zero:SetWinEventHook(0x8000,0x8019,IntPtr.Zero,callback,pid,0,2);
         Invalidate();
     }
     void Changed(IntPtr h,uint evt,IntPtr hwnd,int obj,int child,uint tid,uint at){
         if(disposed || !Enabled || DeskPagesAnimation.IsVisible || hwnd==IntPtr.Zero || !DeskPagesSnapshotInvalidation.ChangesImage(evt))return;
         if((evt==0x800b || evt==0x800c) && child<=0)return;
-        string root=Class(GetAncestor(hwnd,2));if((root=="Progman" || root=="WorkerW") && (Class(hwnd)=="SysListView32" || Class(hwnd)=="SHELLDLL_DefView" || obj==0))RequestCheck(DeskPagesSnapshotInvalidation.RequiresPixelRefresh(evt));
+        string root=Class(GetAncestor(hwnd,2));if((root=="Progman" || root=="WorkerW") && (Class(hwnd)=="SysListView32" || Class(hwnd)=="SHELLDLL_DefView" || obj==0)){
+            if(evt==0x8015)Interlocked.Exchange(ref scopeDirty,1);
+            RequestCheck(DeskPagesSnapshotInvalidation.RequiresPixelRefresh(evt));
+        }
     }
     public void RequestLayoutRefresh(){retryAt=0;RequestCheck(false);Interlocked.Exchange(ref dirtyAt,Now-40);}
     void RequestCheck(bool pixels=true){if(disposed)return;if(pixels)Interlocked.Exchange(ref forcePixels,1);Interlocked.Exchange(ref dirtyAt,Now);Interlocked.Exchange(ref pending,1);}

@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'SnapshotCache.ps1')
 Add-Type -Path (Join-Path $root 'Native/DeskPagesSnapshotInvalidation.cs')
@@ -19,7 +19,7 @@ try{
  $script:DpState=[PSCustomObject]@{Current=1;Items=@();SystemIconBackup=@()}
  function Save-DpVerifiedSourceLayout {param($Page)}
  function Get-DpSnapshotKey {param($Page)return '1:verified-layout:verified-files'}
- foreach($evt in @(0x8000,0x8001,0x8004,0x800b,0x800c)){
+ foreach($evt in @(0x8000,0x8001,0x8004,0x800b,0x800c,0x8015)){
   foreach($i in 1..200){
    [DeskPagesHost]::SnapshotRefreshRequired=[DeskPagesSnapshotInvalidation]::RequiresPixelRefresh($evt)
    Warm-DpCurrentSnapshot
@@ -29,8 +29,8 @@ try{
  [DeskPagesHost]::Changed=$true;Warm-DpCurrentSnapshot
  if([DeskPagesHost]::Captures -ne 1){throw 'Changed verified layout/content was ignored'}
  [DeskPagesHost]::Changed=$false
- [DeskPagesHost]::SnapshotRefreshRequired=[DeskPagesSnapshotInvalidation]::RequiresPixelRefresh(0x8015)
+ [DeskPagesHost]::SnapshotRefreshRequired=[DeskPagesSnapshotInvalidation]::RequiresPixelRefresh(0x8019)
  Warm-DpCurrentSnapshot
  if([DeskPagesHost]::Captures -ne 2){throw 'Pixel-only content update was ignored'}
- Write-Host 'PASS: 1,000 unchanged shell notifications cause zero captures; changed keys and pixel-only content still capture. Adapter fixture; no user desktop changes.'
+ Write-Host 'PASS: 1,200 unchanged shell/scroll notifications cause zero captures; changed keys and pixel-only content still capture. Adapter fixture; no user desktop changes.'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force}

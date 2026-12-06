@@ -1,9 +1,12 @@
-# DeskPages 0.8.46 Alpha
+# DeskPages 0.8.47 Alpha
 
-- Disk preload is independent of the 200 ms optional-capture idle gate. User input no longer repeatedly postpones or cancels read-only restoration. Capture cancellation, scene generations and selective invalidation remain enforced.
-- Load saved layout signatures at startup and workspace restoration; require the full layout-and-file key before using a cached preview. A saved screenshot with an obsolete icon arrangement is rejected even if its file-content stamp matches.
-- At the verified desktop handoff, drain pending icon paints without forcing a full invalidation/background erase of an already clean Explorer list. Keep explicit shell refresh, target membership/attributes/positions, presentation fences, durable transactions and rollback.
+- Correct WinEvent 0x8015 (EVENT_OBJECT_CONTENTSCROLLED): validate the viewport instead of treating repeated scroll-complete notifications as a forced pixel refresh. Real scroll offsets participate in the scene fingerprint; zero-origin fingerprints stay compatible with prior disk snapshots. Content/live-region changes and file/layout changes still request verification or refresh.
+- Configure the snapshot store once per initial scene instead of twice; log queued background capture intent without filenames for diagnosis.
+- Avoid repositioning icons that are already within the existing verified coordinate tolerance. Restore moved icons only and retain full final position validation and rejection.
+- Check whether the target's physical attributes and Explorer file/system-icon membership are already correct before issuing a full shell refresh. A stale/incomplete view retains the original refresh fallback, layout settling, final verification and durable rollback. Trace which path ran.
 
-Actual local regressions: recent-input disk priming timed out before the fix and passed afterward; a stale layout with a matching stamp was previously accepted and is now rejected. Production graphics test reproduced an unnecessary clean-list erase before the change, then passed 24 D3D11/DWM transitions with 602 sampled pixels under CPU contention. Synthetic owned windows only; not a certification of the user's desktop or physical display.
+Local checks: real owned Win32 scrollbar offsets change scene identity; 1,200 unchanged shell/scroll hints produce no capture requests in the event/warm fixture; changed keys and content hints still request capture. Controlled layout fixture reproduces unnecessary moves before the fix, then checks no-op avoidance, selective restore and rejected-placement guards. Temporary NTFS/Explorer-adapter checks cover verified refresh skipping, stale-view/attribute fallback and propagated refresh failure.
 
-Clean Windows validation, stress and Defender must pass before delivery. Live first-switch, restart reuse and reported visual flicker require separate post-install checks. No sub-50ms or hours-long stability guarantee is claimed. The installer is not Authenticode-signed.
+Clean Windows validation, stress, Defender and exact payload checks are required before installation. Real user-desktop navigation, startup recapture and visual flicker require post-install measurements. Fixture results do not establish sub-50ms latency, a physical Windows reboot, hours-long endurance or elimination of visible flicker. Unsigned Alpha installer.
+
+WinEvent definitions: https://learn.microsoft.com/en-us/windows/win32/winauto/event-constants
