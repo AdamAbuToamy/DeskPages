@@ -25,6 +25,13 @@ struct GraphicsFixture {
   std::thread load([&]{while(running){for(volatile int i=0;i<40000;i++){}Sleep(1);}});
   int transitions=0,samples=0;
   try{
+   {
+    Renderer cold;Job miss;miss.op=Op::BeginPreview;miss.width=480;miss.height=260;
+    miss.sourceKey=L"91:fixture-missing-source";miss.targetKey=L"92:fixture-missing-target";
+    auto captures=captureCalls.load();
+    WinCheck(!cold.BeginPreview(miss),"Missing preview was accepted");
+    WinCheck(cold.hwnd==nullptr && !cold.composition.p && captureCalls.load()==captures,"Cache miss initialized GPU/desktop resources or captured pixels");
+   }
    Renderer renderer;renderer.Prepare();
    PaintCounts counts;WinCheck(SetWindowSubclass(list,PaintObserver,1,reinterpret_cast<DWORD_PTR>(&counts))!=FALSE,"Observe owned icon-list paints");
    RedrawWindow(list,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_UPDATENOW);counts={};

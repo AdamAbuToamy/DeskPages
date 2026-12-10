@@ -423,11 +423,13 @@ public:
         Report(std::to_string(int(duration*1000))+" ms quintic-eased DWM slide; verified target icons="+std::to_string(expectedIcons)+"; capture wait="+std::to_string(settleMs)+" ms; pixels stable="+(pixelStable?"yes":"no (moving background allowed)"));
     }
     bool BeginPreview(Job& job){
-        Abort();Prepare();left=job.left;top=job.top;width=job.width;height=job.height;LocateDesktop();
+        // Resolve resident images before touching GPU/Explorer resources.
+        // Begin owns the single retire/prepare/desktop binding on a hit.
+        left=job.left;top=job.top;width=job.width;height=job.height;
         auto generation=snapshotEpoch.load();auto revision=snapshotRevision.load();
         // Cache-only: a miss never starts capture or changes the desktop.
         job.sourceFrame=GetSharedFrame(job.sourceKey);job.targetFrame=GetSharedFrame(job.targetKey);
-        if(!job.sourceFrame || !job.targetFrame || generation!=snapshotEpoch.load()){++snapshotMisses;Report(!job.sourceFrame?"Cached source not resident; cold path required":"Cached target not resident; cold path required");return false;}
+        if(!job.sourceFrame || !job.targetFrame || generation!=snapshotEpoch.load()){Abort();++snapshotMisses;Report(!job.sourceFrame?"Cached source not resident; cold path required":"Cached target not resident; cold path required");return false;}
         Begin(job);
         if(generation!=snapshotEpoch.load() || revision!=snapshotRevision.load()){Abort();return false;}
         ++sourceHits;++targetHits;Play(job);return true;

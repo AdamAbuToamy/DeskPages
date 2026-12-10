@@ -49,8 +49,8 @@ function Get-DpSystemOwnership {
     return $script:DpSystemOwnership
 }
 function Get-DpVisibilityAttributes {
-    param([string]$Path,[int]$Attributes,[bool]$Hidden)
-    $owned=Get-DpSystemOwnership
+    param([string]$Path,[int]$Attributes,[bool]$Hidden,[Collections.IDictionary]$Ownership)
+    $owned=if($null -ne $Ownership){$Ownership}else{Get-DpSystemOwnership}
     if($Hidden){return (($Attributes -band (-bnot 128)) -bor 6)}
     $result=$Attributes -band (-bnot 2)
     # Never clear a System attribute that DeskPages did not add.
@@ -149,6 +149,10 @@ function Set-DpFilePage {
     }
 
     $changes = [Collections.Generic.List[object]]::new()
+    # Both are stable during this synchronous planning pass. Attribute writes
+    # still query fresh metadata and durably register ownership before mutation.
+    $ownership=Get-DpSystemOwnership
+    $visibilityPolicy=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Test-DpItemVisible',[Management.Automation.CommandTypes]::All)
 
     foreach ($file in $diskItems) {
         $attributes = [int]$file.Attributes
@@ -170,9 +174,10 @@ function Set-DpFilePage {
             $entries.Add($entry)
         }
 
-        $shouldHide = -not (Test-DpFileVisible $entry $Page)
+        $expected=if($visibilityPolicy){& $visibilityPolicy $entry $Page}else{[int]$entry.Page -eq $Page -or ($entry.PSObject.Properties['Pinned'] -and [bool]$entry.Pinned)}
+        $shouldHide = -not $expected
 
-        if ((Get-DpVisibilityAttributes $file.FullName $attributes $shouldHide) -eq $attributes) { continue }
+        if ((Get-DpVisibilityAttributes $file.FullName $attributes $shouldHide -Ownership $ownership) -eq $attributes) { continue }
 
         $changes.Add([PSCustomObject]@{
             Path = $file.FullName
