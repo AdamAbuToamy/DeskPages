@@ -118,6 +118,7 @@ function Set-DpFilePage {
         [bool]$RegisterNew=$true,
         [bool]$PersistMembership=$true
     )
+    $script:DpLastVisibilityChanges=[string[]]@()
 
     $setting = Get-ItemProperty `
         "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" `
@@ -200,6 +201,7 @@ function Set-DpFilePage {
             Save-DpState
         }
 
+        $script:DpLastVisibilityChanges=[string[]]@($applied | ForEach-Object {$_.Path})
         $watch.Stop()
         Write-Host (
             "Page {0} | Changed: {1} | Time: {2:N2} seconds" -f `
@@ -256,6 +258,13 @@ function Set-DpSystemIcons {
         }
     } finally {$key.Dispose()}
     return $changed
+}
+function Notify-DpPageVisibility {param([bool]$SystemChanged)
+    $native='DpOriginalViewRefresh' -as [type]
+    if($null -eq $native -or -not $native.GetMethod('NotifyAttributes')){return 0}
+    $ids=[string[]]@();if($SystemChanged){$ids=[string[]]@($script:DpState.SystemIconBackup | ForEach-Object {$_.Id})}
+    try{return [DpOriginalViewRefresh]::NotifyAttributes([string[]]@($script:DpLastVisibilityChanges),$ids)}
+    catch{return 0} # Existing full refresh and all validation remain available.
 }
 function Refresh-DpDesktop {
 

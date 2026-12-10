@@ -56,7 +56,7 @@ try {
             exit $child.ExitCode
         }
     }
-    if($SelfTest){. (Join-Path $script:base 'PackageIntegrity.ps1');Assert-DpPackage -Root $script:base -Version ([Version]'0.8.49.0')}
+    if($SelfTest){. (Join-Path $script:base 'PackageIntegrity.ps1');Assert-DpPackage -Root $script:base -Version ([Version]'0.8.50.0')}
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     Add-Type -AssemblyName System.Web.Extensions
@@ -376,13 +376,15 @@ try {
             elseif ($Code -eq 9100 -or $Code -eq 9300) {
                 if(-not $script:DpSuspended){
                     Sync-DpMonitorProfile
-                    $layoutBefore=$null;$layoutPath=Join-Path $script:DpLayoutStore ("page-$current.xml");$layoutHash=''
-                    if(-not $script:DpEdgeDrag -and -not $script:DpNewItemContext){$layoutBefore=Get-DpWorkspaceSnapshot;if(Test-Path -LiteralPath $layoutPath){$layoutHash=(Get-FileHash -LiteralPath $layoutPath).Hash}}
+                    $layoutCheckpoint=[PSCustomObject]@{Before=$null}
+                    $captureLayoutChange=-not $script:DpEdgeDrag -and -not $script:DpNewItemContext
                     if(-not [DeskPagesLayout]::IsLabelEditing() -and -not [DeskPagesHost]::CreationInputBusy -and -not $script:DpNewItemContext -and -not $script:DpEdgeDrag){
                         if(Sync-DpIncomingPageFiles -Page $current){Sync-DpSnapshotScene;[DeskPagesHost]::SnapshotLayoutChanged()}
                     }
-                    Save-DpPageLayout $current
-                    if($null -ne $layoutBefore -and (Test-Path -LiteralPath $layoutPath) -and (Get-FileHash -LiteralPath $layoutPath).Hash -ne $layoutHash){Save-DpAppliedWorkspaceOperation $layoutBefore 'Arrange desktop icons'}
+                    if($captureLayoutChange){
+                        Save-DpPageLayout $current -BeforeWrite {$layoutCheckpoint.Before=Get-DpWorkspaceSnapshot}
+                    }else{Save-DpPageLayout $current}
+                    if($null -ne $layoutCheckpoint.Before){Save-DpAppliedWorkspaceOperation $layoutCheckpoint.Before 'Arrange desktop icons'}
                     if($Code -eq 9300){Save-DpState;Write-DpMainBootPlan;Write-DpLog 'Verified session-end checkpoint and main-page boot plan saved.'}
                     [DeskPagesHost]::CheckpointSaved()
                 }

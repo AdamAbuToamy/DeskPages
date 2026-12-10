@@ -88,6 +88,10 @@ function Invoke-DpPageTransaction {
         $systemChanged=Set-DpSystemIcons $Page
         Invoke-DpFaultPoint 'SystemApplied'
         Write-DpNavigationPhase 'system-icons' $phaseClock $source $Page
+        if(Get-Command Notify-DpPageVisibility -ErrorAction SilentlyContinue){
+            $notified=Notify-DpPageVisibility -SystemChanged ([bool]$systemChanged)
+            Write-DpNavigationPhase ('notified-items-'+$notified) $phaseClock $source $Page
+        }
         # Pages 2+ share hidden system-icon state. Their file membership still
         # changes and Explorer notifications alone can leave the prior view.
         # The opaque source cover stays presented throughout refresh/restore.
@@ -96,7 +100,7 @@ function Invoke-DpPageTransaction {
             Write-DpNavigationPhase $(if($viewReady){'view-already-ready'}else{'view-refreshed'}) $phaseClock $source $Page
         }else{Refresh-DpDesktop}
         Write-DpNavigationPhase 'refresh' $phaseClock $source $Page
-        $restoredView=Restore-DpPageLayout $Page -PassThru
+        $restoredView=Restore-DpPageLayout $Page -PassThru -NavigationClock $phaseClock -SourcePage $source
         Write-DpNavigationPhase 'target-layout' $phaseClock $source $Page
         Invoke-DpFaultPoint 'LayoutApplied'
         if ($Animate -and $script:hostReady -and [DeskPagesAnimation]::IsVisible) {

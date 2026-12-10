@@ -1,5 +1,5 @@
 ﻿function Save-DpPageLayout {
-    param([int]$Page)
+    param([int]$Page,[scriptblock]$BeforeWrite)
     if ($script:DpSuspended) {return}
     if($script:DpMonitorProtection -and (Get-DpDisplaySignal)[3] -eq 1){return}
     if (Test-Path -LiteralPath (Join-Path $script:DpStore 'transition.xml')) {throw 'Cannot save a layout during an incomplete transition.'}
@@ -24,6 +24,7 @@
     }
     $snapshot = [PSCustomObject]@{Page=$Page; SavedAt=[DateTime]::UtcNow; Icons=$icons}
     if($null -ne $displaySignal -and (Get-DpDisplaySignal)[0] -ne $displaySignal[0]){throw 'Display changed during layout capture; layout saving is blocked.'}
+    if($BeforeWrite){& $BeforeWrite}
     $history=Join-Path $script:DpLayoutStore 'History'
     New-Item -ItemType Directory -Path $history -Force | Out-Null
     if (Test-Path -LiteralPath $path) {
@@ -80,7 +81,7 @@ function Resolve-DpLayoutTargets {
 }
 
 function Restore-DpPageLayout {
-    param([int]$Page,[bool]$AllowMixed=$false,[switch]$PassThru)
+    param([int]$Page,[bool]$AllowMixed=$false,[switch]$PassThru,[Diagnostics.Stopwatch]$NavigationClock,[int]$SourcePage=0)
     $path = Join-Path $script:DpLayoutStore "page-$Page.xml"
     $saved=@()
     if (Test-Path -LiteralPath $path) {
@@ -103,6 +104,7 @@ function Restore-DpPageLayout {
         Start-Sleep -Milliseconds 20
     }
     if (-not $ready) {throw 'Explorer did not finish displaying the expected page. Saved layouts were preserved.'}
+    if($NavigationClock){Write-DpNavigationPhase 'layout-membership-ready' $NavigationClock $SourcePage $Page}
     if(Get-Command Get-DpScopedLayoutIcons -ErrorAction SilentlyContinue){$saved=@(Get-DpScopedLayoutIcons -Saved $saved -Current $now)}
     $targets = @(Resolve-DpLayoutTargets -Saved $saved -Current $now)
     $byId=@{};foreach($icon in $now){$byId[$icon.Id]=$icon}
@@ -111,11 +113,13 @@ function Restore-DpPageLayout {
         $null -eq $icon -or [Math]::Abs($icon.X-$_.X) -gt 2 -or [Math]::Abs($icon.Y-$_.Y) -gt 2
     })
     if($script:hostReady){try{[DeskPagesStartupGate]::Log('layout placement: targets='+$targets.Count+'; moved='+$moved.Count)}catch{}}
+    if($NavigationClock){Write-DpNavigationPhase 'layout-geometry-ready' $NavigationClock $SourcePage $Page}
     if ($moved.Count) {
         $ids=[string[]]@($moved | ForEach-Object {$_.Id});$xs=[int[]]@($moved | ForEach-Object {$_.X});$ys=[int[]]@($moved | ForEach-Object {$_.Y})
         if([DeskPagesLayout].GetMethod('RestoreCurrent')){$null=[DeskPagesLayout]::RestoreCurrent($script:originalDesktop,$ids,$xs,$ys)}
         else{$null=[DeskPagesLayout]::Restore($script:originalDesktop,$ids,$xs,$ys)}
     }
+    if($NavigationClock){Write-DpNavigationPhase 'layout-position-submit' $NavigationClock $SourcePage $Page}
     if ($targets.Count) {
         $positions=[Diagnostics.Stopwatch]::StartNew();$positioned=$false
         $lastPositionSignature=$signature
@@ -141,6 +145,7 @@ function Restore-DpPageLayout {
         if($AllowMixed){throw 'A mixed view cannot be published as a verified page.'}
         $verified=@(if($targets.Count){$actual}else{$now})
         Assert-DpPageView -Page $Page -Icons $verified -VerifyPhysical
+        if($NavigationClock){Write-DpNavigationPhase 'layout-view-verified' $NavigationClock $SourcePage $Page}
         return [PSCustomObject]@{Page=$Page;Verified=$true;Icons=$verified}
     }
 }
@@ -182,10 +187,14 @@ function Recover-DpDesktop {
 function Read-DpVisibleIcons { [OriginalDesktopReader]::Read($script:originalDesktop) }
 function Assert-DpPhysicalPage {
     param([int]$Page)
+    $nativeAttributes='DeskPagesFileAttributes' -as [type]
     foreach($entry in $script:DpState.Items){
-        try {$attrs=[int][IO.File]::GetAttributes($entry.Path)}
-        catch [IO.FileNotFoundException] {continue}
-        catch [IO.DirectoryNotFoundException] {continue}
+        if($nativeAttributes){$attrs=[DeskPagesFileAttributes]::Read($entry.Path);if($attrs -lt 0){continue}}
+        else{
+            try {$attrs=[int][IO.File]::GetAttributes($entry.Path)}
+            catch [IO.FileNotFoundException] {continue}
+            catch [IO.DirectoryNotFoundException] {continue}
+        }
         if(($attrs -band 1024) -ne 0){continue}
         $hidden=($attrs -band 2) -ne 0
         $shouldHide=-not (Test-DpFileVisible $entry $Page)
@@ -226,6 +235,7 @@ function Confirm-DpAnimationView {
 }
 function Assert-DpPageView {
     param([int]$Page,[object[]]$Icons,[switch]$VerifyPhysical)
+    $nativeAttributes='DeskPagesFileAttributes' -as [type]
     $keys=@{};foreach($icon in $Icons){$keys[[string]$icon.Key]=$true}
     foreach($system in $script:DpState.SystemIconBackup) {
         $shown=$false
@@ -244,9 +254,12 @@ function Assert-DpPageView {
         # One filesystem query per tracked item. Test-Path invokes the PS
         # provider and repeats the same query before GetAttributes, on every
         # settle sample. Missing files are allowed; access/I/O failures are not.
-        try {$attrs=[int][IO.File]::GetAttributes($entry.Path)}
-        catch [IO.FileNotFoundException] {continue}
-        catch [IO.DirectoryNotFoundException] {continue}
+        if($nativeAttributes){$attrs=[DeskPagesFileAttributes]::Read($entry.Path);if($attrs -lt 0){continue}}
+        else{
+            try {$attrs=[int][IO.File]::GetAttributes($entry.Path)}
+            catch [IO.FileNotFoundException] {continue}
+            catch [IO.DirectoryNotFoundException] {continue}
+        }
         if (($attrs -band 1024) -ne 0) {continue}
         $shown=$keys.ContainsKey([string]$entry.Path)
         $expected=Test-DpFileVisible $entry $Page
