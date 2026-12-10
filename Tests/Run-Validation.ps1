@@ -14,6 +14,7 @@ try{
     $tests=@('Test-LazyLayoutCheckpoint.ps1','Test-ShellAttributeNotify.ps1','Test-FreshFileAttributes.ps1')+$tests
     $tests=@('Test-StableViewVerification.ps1')+$tests
     $tests=@('Test-VisibilityPlanning.ps1')+$tests
+    $tests=@('Test-SingleShellRefresh.ps1')+$tests
     $results=[Collections.Generic.List[object]]::new()
     foreach($test in $tests){
         $arguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot $test))

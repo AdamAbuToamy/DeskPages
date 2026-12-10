@@ -88,10 +88,10 @@ function Invoke-DpPageTransaction {
         $systemChanged=Set-DpSystemIcons $Page
         Invoke-DpFaultPoint 'SystemApplied'
         Write-DpNavigationPhase 'system-icons' $phaseClock $source $Page
-        if(Get-Command Notify-DpPageVisibility -ErrorAction SilentlyContinue){
-            $notified=Notify-DpPageVisibility -SystemChanged ([bool]$systemChanged)
-            Write-DpNavigationPhase ('notified-items-'+$notified) $phaseClock $source $Page
-        }
+        # Do not enqueue another asynchronous batch of attribute/namespace
+        # notifications before the verified refresh path. It can rebuild the
+        # view again after the cover retires. Check the natural Shell update
+        # once, then use one explicit refresh if required.
         # Pages 2+ share hidden system-icon state. Their file membership still
         # changes and Explorer notifications alone can leave the prior view.
         # The opaque source cover stays presented throughout refresh/restore.
