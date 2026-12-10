@@ -19,5 +19,11 @@ try{
  [IO.File]::SetAttributes($b,[IO.FileAttributes]::Normal);Remove-Item -LiteralPath $b
  Assert-DpPageView 1 $icons -VerifyPhysical
  if([IO.File]::ReadAllText($a) -ne 'a'){throw 'Validation mutated file data'}
+ function Test-DpItemVisible {param($Entry,$Page)return $false}
+ Assert-DpPageView 1 @()
+ function Test-DpItemVisible {param($Entry,$Page)return $true}
+ Assert-DpPageView 1 $icons -VerifyPhysical
+ $failed=$false;try{Assert-DpPageView 1 @()}catch{$failed=$_.ToString().Contains('Page view is incomplete')}
+ if(-not $failed){throw 'A fresh verification pass retained a stale visibility-policy binding'}
  Write-Host 'PASS: combined validation independently rejects wrong attributes, leaked Explorer membership and a missing System bit; correct/missing files remain accepted. Temporary files only.'
 }finally{Remove-Item -LiteralPath $root -Recurse -Force}

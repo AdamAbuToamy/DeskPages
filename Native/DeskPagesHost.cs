@@ -174,6 +174,7 @@ public sealed class DeskPagesHost : ApplicationContext
         timer=new System.Windows.Forms.Timer {Interval=40};
         timer.Tick+=delegate {
             if(session.Ending)return;
+            UpdateCommandWake();
             if(!readinessLogged){DeskPagesStartupGate.Log("Desktop host ready; event loop active.");readinessLogged=true;DeskPagesWorkspaceApi.MaybeWelcome();}
             if(startupToken!=null){
                 try{DeskPagesStartupGate.SignalReady(startupToken);startupToken=null;}
@@ -255,8 +256,14 @@ public sealed class DeskPagesHost : ApplicationContext
         commandReceivedAt=command.ReceivedAt;commandQueueWait=Math.Max(0,ElapsedMs()-command.ReceivedAt);
         try{using(var priority=new DeskPagesNavigationPriority(command.Navigation)){dispatch(command.Code);}}
         catch(Exception ex){AbortAnimation();ShowError(ex.Message);}
-        finally{busy=false;explicitUiCommand=false;commandReceivedAt=0;commandQueueWait=0;}
+        finally{busy=false;explicitUiCommand=false;commandReceivedAt=0;commandQueueWait=0;UpdateCommandWake();}
         if(exitRequested)ExitThread();return true;
+    }
+    private void UpdateCommandWake(){
+        // A posted wake can arrive while a transaction/cover is still active.
+        // Keep FIFO and the reentry fence; poll retirement more promptly only
+        // while accepted commands are pending, returning to idle cadence.
+        if(timer!=null)timer.Interval=commands.IsEmpty?40:10;
     }
     private void OpenPanel(){if(DeskPagesWorkspaceApi.Request!=null){DeskPagesWorkspaceApi.Open();return;}OpenQuickPanel();}
     public static string[] WorkspaceCommand(Func<string[]> action){
@@ -302,7 +309,7 @@ public sealed class DeskPagesHost : ApplicationContext
             }
         }
         protected override void WndProc(ref Message m){
-            if(m.Msg==CommandMessage){owner.TryDispatchCommand();m.Result=IntPtr.Zero;return;}
+            if(m.Msg==CommandMessage){owner.TryDispatchCommand();owner.UpdateCommandWake();m.Result=IntPtr.Zero;return;}
             if(m.Msg==0x312 && groupKeys.Contains(m.WParam.ToInt32())){owner.Enqueue(9760);m.Result=IntPtr.Zero;return;}
             if(m.Msg==0x7e || m.Msg==0x02e0 || (m.Msg==0x1a && m.WParam.ToInt64()==0x2f)){
                 owner.DisplayChanged();if(owner.snapshots!=null)owner.snapshots.Invalidate();
@@ -377,7 +384,7 @@ public sealed class DeskPagesHost : ApplicationContext
     public static string Diagnostics()
     {
         if(active==null) return "Host not running.";
-        return "Build: 0.8.50\r\n"+active.hidStatus+
+        return "Build: 0.8.51\r\n"+active.hidStatus+
             "\r\nHID packets blocked by desktop/button/transition scope: "+Interlocked.Read(ref active.hidBlockedFrames)+
             "\r\nHorizontal hook events: "+Interlocked.Read(ref active.wheelMessages)+
             "\r\nHorizontal raw-input events: "+Interlocked.Read(ref active.rawMessages)+
@@ -690,14 +697,14 @@ public sealed class DeskPagesHost : ApplicationContext
         private int recognized;
         private string lastDirection="none";
         public TouchpadProbe() {
-            Text="DeskPages 0.8.50 - HID touchpad check (no page changes)";
+            Text="DeskPages 0.8.51 - HID touchpad check (no page changes)";
             Width=850;Height=500;StartPosition=FormStartPosition.CenterScreen;
             BackColor=Color.FromArgb(25,31,42);ForeColor=Color.White;DoubleBuffered=true;
             touchpad.Register(Handle);
             repaint=new System.Windows.Forms.Timer {Interval=150};repaint.Tick+=delegate {Invalidate();};repaint.Start();
         }
         public string Report() {
-            return "DeskPages 0.8.50 HID input check (Digitizers 0D/05)\r\n"+touchpad.Diagnostics()+
+            return "DeskPages 0.8.51 HID input check (Digitizers 0D/05)\r\n"+touchpad.Diagnostics()+
                 "\r\nRecognized horizontal gestures: "+recognized+"\r\nLast direction: "+lastDirection+
                 "\r\nNo desktop page changes were performed.";
         }

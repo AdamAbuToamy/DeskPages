@@ -30,12 +30,15 @@ public static class CommandDispatchHarness {
         var window=(NativeWindow)Activator.CreateInstance(nested,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic,null,new object[]{host},null);
         Field(host,"commandWindow",window.Handle);
         Field(host,"commands",new DeskPagesCommandQueue()); // discard creation-time display notifications in the isolated fixture
+        var wakeTimer=new System.Windows.Forms.Timer{Interval=40};Field(host,"timer",wakeTimer);
         try{
             Console.WriteLine("Fixture: isolated message window created.");
             var enqueue=typeof(DeskPagesHost).GetMethod("QueueCommand",BindingFlags.NonPublic|BindingFlags.Instance);
             Field(host,"busy",true);enqueue.Invoke(host,new object[]{1,false});Application.DoEvents();Check(dispatched==0,"Posted command reentered an active transaction");
+            Check(wakeTimer.Interval==10,"Pending command retained slow retirement polling after a fenced posted wake");
             Console.WriteLine("Fixture: busy wake was fenced.");Field(host,"busy",false);typeof(DeskPagesHost).GetMethod("TryDispatchCommand",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(host,null);Check(dispatched==1,"Pending command lost after busy wake");
             Console.WriteLine("Fixture: deferred command dispatched.");enqueue.Invoke(host,new object[]{1,false});Application.DoEvents();Check(dispatched==2,"Input wake still requires a timer tick");
+            Check(wakeTimer.Interval==40,"Empty queue retained active polling cadence");
             Check(Thread.CurrentThread.Priority==before,"Production dispatch leaked priority boost");
             DeskPagesHost.ConfigureDragRecovery(delegate{
                 Check((bool)typeof(DeskPagesHost).GetField("busy",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(host),"Helper recovery did not fence COM/message-pump reentry");
@@ -46,7 +49,7 @@ public static class CommandDispatchHarness {
             Check(!(bool)typeof(DeskPagesHost).GetField("busy",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(host),"Failed recovery left host busy");
             typeof(DeskPagesHost).GetMethod("TryDispatchCommand",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(host,null);Check(dispatched==3,"Failed recovery lost queued navigation");
             DeskPagesHost.ConfigureDragRecovery(null);
-        }finally{((IDisposable)window).Dispose();}
+        }finally{wakeTimer.Dispose();((IDisposable)window).Dispose();}
         Console.WriteLine("PASS: real posted-message wake without timer, busy/reentry fence, FIFO display-change order, timestamps, bounded priority and exception restoration. No Explorer mutation or physical-input latency claim.");
     }
 }

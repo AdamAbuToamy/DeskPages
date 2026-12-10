@@ -1,9 +1,9 @@
 ﻿function Sync-DpSnapshotScene {
     if(-not [DeskPagesHost]::SnapshotCacheEnabled){return}
-    [DeskPagesHost]::TrackSnapshotItems([string[]]@($script:DpState.Items | Sort-Object Path | ForEach-Object {"$($_.Path)|$($_.Page)|$($_.Pinned)|$($_.Secondary)"}))
+    [DeskPagesHost]::TrackSnapshotItems([string[]]@(foreach($item in @($script:DpState.Items | Sort-Object Path)){"$($item.Path)|$($item.Page)|$($item.Pinned)|$($item.Secondary)"}))
     $parts=@("PrimaryOnly=$($script:DpState.Workspace.PrimaryOnly)")
-    if($script:DpState.PSObject.Properties['Workspace']){$parts+=@($script:DpState.Workspace.SystemPinned | Sort-Object);$parts+=@($script:DpState.Workspace.SecondaryIcons | Sort-Object Key | ForEach-Object {"$($_.Key)|$($_.X)|$($_.Y)"})}
-    $parts+=@($script:DpState.SystemIconBackup | Sort-Object Id | ForEach-Object {"$($_.Id)|$($_.Exists)|$($_.Value)"})
+    if($script:DpState.PSObject.Properties['Workspace']){$parts+=@($script:DpState.Workspace.SystemPinned | Sort-Object);$parts+=@(foreach($icon in @($script:DpState.Workspace.SecondaryIcons | Sort-Object Key)){"$($icon.Key)|$($icon.X)|$($icon.Y)"})}
+    $parts+=@(foreach($icon in @($script:DpState.SystemIconBackup | Sort-Object Id)){"$($icon.Id)|$($icon.Exists)|$($icon.Value)"})
     [DeskPagesHost]::SnapshotSceneContext(($parts -join "`n"))
 }
 function Initialize-DpSnapshotLayouts {

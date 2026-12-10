@@ -12,6 +12,7 @@ try{
     $tests=@('Test-NavigationMonitorFastPath.ps1','Test-SnapshotCatalog.ps1','Test-CapturePlan.ps1','Test-SnapshotWarm.ps1','Test-GraphicsHandoffWindows.ps1')+$tests
     $tests=@('Test-CurrentItemIds.ps1','Test-NativeGridProtection.ps1','Test-SnapshotStartupOrder.ps1','Test-SnapshotViewport.ps1','Test-LayoutNoOp.ps1','Test-VerifiedRefresh.ps1','Test-PersistedPreviewLayout.ps1','Test-VisibilityDispatch.ps1','Test-CombinedViewValidation.ps1','Test-IdleIncomingIndex.ps1','Test-SnapshotWorkerWindows.ps1','Test-SnapshotRetryIntent.ps1','Test-SnapshotEventVerification.ps1','Test-ProtectedResume.ps1','Test-QueueConcurrency.ps1')+$tests
     $tests=@('Test-LazyLayoutCheckpoint.ps1','Test-ShellAttributeNotify.ps1','Test-FreshFileAttributes.ps1')+$tests
+    $tests=@('Test-StableViewVerification.ps1')+$tests
     $results=[Collections.Generic.List[object]]::new()
     foreach($test in $tests){
         $arguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot $test))

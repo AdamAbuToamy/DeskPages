@@ -93,13 +93,16 @@ function Restore-DpPageLayout {
     }
 
     # Require a stable complete page, rather than two equally empty startup samples.
-    $lastSignature=$null; $now=@();$ready=$false
+    $lastSignature=$null; $lastValid=$false; $now=@();$ready=$false
     $settle=[Diagnostics.Stopwatch]::StartNew()
     while($settle.ElapsedMilliseconds -lt 5000) {
         $now=@([OriginalDesktopReader]::Read($script:originalDesktop))
         $signature=($now | Sort-Object Key | ForEach-Object {"$($_.Key)|$($_.X)|$($_.Y)"}) -join "`n"
-        try {if(-not $AllowMixed){Assert-DpPageView -Page $Page -Icons $now};$valid=$true} catch {$valid=$false}
-        if ($valid -and $signature -eq $lastSignature) {$ready=$true;break}
+        # Identical consecutive views need no third full file-policy scan.
+        # PassThru still performs a fresh physical/membership check after
+        # positioning, immediately before publishing the target.
+        if ($lastValid -and $signature -eq $lastSignature) {$ready=$true;break}
+        try {if(-not $AllowMixed){Assert-DpPageView -Page $Page -Icons $now};$lastValid=$true} catch {$lastValid=$false}
         $lastSignature=$signature
         Start-Sleep -Milliseconds 20
     }
@@ -148,6 +151,7 @@ function Restore-DpPageLayout {
         if($NavigationClock){Write-DpNavigationPhase 'layout-view-verified' $NavigationClock $SourcePage $Page}
         return [PSCustomObject]@{Page=$Page;Verified=$true;Icons=$verified}
     }
+    elseif(-not $AllowMixed){Assert-DpPageView -Page $Page -Icons $(if($targets.Count){$actual}else{$now})}
 }
 
 function Set-DeskPage {
@@ -188,6 +192,7 @@ function Read-DpVisibleIcons { [OriginalDesktopReader]::Read($script:originalDes
 function Assert-DpPhysicalPage {
     param([int]$Page)
     $nativeAttributes='DeskPagesFileAttributes' -as [type]
+    $visibilityPolicy=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Test-DpItemVisible',[Management.Automation.CommandTypes]::All)
     foreach($entry in $script:DpState.Items){
         if($nativeAttributes){$attrs=[DeskPagesFileAttributes]::Read($entry.Path);if($attrs -lt 0){continue}}
         else{
@@ -197,7 +202,8 @@ function Assert-DpPhysicalPage {
         }
         if(($attrs -band 1024) -ne 0){continue}
         $hidden=($attrs -band 2) -ne 0
-        $shouldHide=-not (Test-DpFileVisible $entry $Page)
+        $expected=if($visibilityPolicy){& $visibilityPolicy $entry $Page}else{[int]$entry.Page -eq $Page -or ($entry.PSObject.Properties['Pinned'] -and [bool]$entry.Pinned)}
+        $shouldHide=-not $expected
         if($hidden -ne $shouldHide -or ($shouldHide -and ($attrs -band 6) -ne 6)){
             throw 'Physical file visibility does not match the target page; transition blocked.'
         }
@@ -236,6 +242,7 @@ function Confirm-DpAnimationView {
 function Assert-DpPageView {
     param([int]$Page,[object[]]$Icons,[switch]$VerifyPhysical)
     $nativeAttributes='DeskPagesFileAttributes' -as [type]
+    $visibilityPolicy=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Test-DpItemVisible',[Management.Automation.CommandTypes]::All)
     $keys=@{};foreach($icon in $Icons){$keys[[string]$icon.Key]=$true}
     foreach($system in $script:DpState.SystemIconBackup) {
         $shown=$false
@@ -262,7 +269,7 @@ function Assert-DpPageView {
         }
         if (($attrs -band 1024) -ne 0) {continue}
         $shown=$keys.ContainsKey([string]$entry.Path)
-        $expected=Test-DpFileVisible $entry $Page
+        $expected=if($visibilityPolicy){& $visibilityPolicy $entry $Page}else{[int]$entry.Page -eq $Page -or ($entry.PSObject.Properties['Pinned'] -and [bool]$entry.Pinned)}
         if($VerifyPhysical){
             # Validate attributes and Explorer membership against the same
             # fresh file query. Do not scan every file/policy a second time.
