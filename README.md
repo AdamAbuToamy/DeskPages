@@ -2,18 +2,18 @@
 
 DeskPages organizes icons on your original Windows 11 desktop into separate pages for work, study and personal projects. Files keep their original paths; your wallpaper, taskbar and open application windows stay in place.
 
-Created by **Adam Abu Toamy** · **Windows 11 x64** · **Alpha**
+Created by **Adam Abu Toamy** · **Windows 11 x64** · **Release**
 
 <!-- deskpages-download:start -->
 ## Download
 
-[**Download DeskPages 0.8.42 for Windows 11 x64 — EXE installer**](https://github.com/AdamAbuToamy/DeskPages/releases/download/v0.8.42-alpha.1/DeskPages-Setup-0.8.42.exe)
+[**Download DeskPages 0.8.54 for Windows 11 x64 — EXE installer**](https://github.com/AdamAbuToamy/DeskPages/releases/download/v0.8.54/DeskPages-Setup-0.8.54.exe)
 
-Published installer and source: **0.8.42 Alpha**.
+Published installer and source: **0.8.54 Release**.
 <!-- deskpages-download:end -->
 
 
-You only need the EXE installer. Release notes, source and SHA-256 checksums are available under [Releases](https://github.com/AdamAbuToamy/DeskPages/releases). This Alpha is unsigned; Windows may display an unknown-publisher or SmartScreen warning.
+You only need the EXE installer. Release notes, source and SHA-256 checksums are available under [Releases](https://github.com/AdamAbuToamy/DeskPages/releases). This release is unsigned; Windows may display an unknown-publisher or SmartScreen warning.
 
 ## What's new in 0.8.28
 
