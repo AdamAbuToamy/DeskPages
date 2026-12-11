@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -384,7 +384,7 @@ public sealed class DeskPagesHost : ApplicationContext
     public static string Diagnostics()
     {
         if(active==null) return "Host not running.";
-        return "Build: 0.8.53\r\n"+active.hidStatus+
+        return "Build: 0.8.54\r\n"+active.hidStatus+
             "\r\nHID packets blocked by desktop/button/transition scope: "+Interlocked.Read(ref active.hidBlockedFrames)+
             "\r\nHorizontal hook events: "+Interlocked.Read(ref active.wheelMessages)+
             "\r\nHorizontal raw-input events: "+Interlocked.Read(ref active.rawMessages)+
@@ -697,14 +697,14 @@ public sealed class DeskPagesHost : ApplicationContext
         private int recognized;
         private string lastDirection="none";
         public TouchpadProbe() {
-            Text="DeskPages 0.8.53 - HID touchpad check (no page changes)";
+            Text="DeskPages 0.8.54 - HID touchpad check (no page changes)";
             Width=850;Height=500;StartPosition=FormStartPosition.CenterScreen;
             BackColor=Color.FromArgb(25,31,42);ForeColor=Color.White;DoubleBuffered=true;
             touchpad.Register(Handle);
             repaint=new System.Windows.Forms.Timer {Interval=150};repaint.Tick+=delegate {Invalidate();};repaint.Start();
         }
         public string Report() {
-            return "DeskPages 0.8.53 HID input check (Digitizers 0D/05)\r\n"+touchpad.Diagnostics()+
+            return "DeskPages 0.8.54 HID input check (Digitizers 0D/05)\r\n"+touchpad.Diagnostics()+
                 "\r\nRecognized horizontal gestures: "+recognized+"\r\nLast direction: "+lastDirection+
                 "\r\nNo desktop page changes were performed.";
         }
@@ -815,8 +815,7 @@ public sealed class DeskPagesHost : ApplicationContext
                 AbortAnimation();DeskPagesAnimation.Trace("isolated capture unavailable; switching without animation: "+active.animationStatus);return false;
             }
             active.previewStarted=preview;
-            if(preview && active.snapshots!=null)active.snapshots.MarkSlideStarted(true);if(preview)TrackFeedbackMotion();
-            DeskPagesAnimation.Trace(preview?"cached slide submitted before Explorer preparation; zero screenshot capture":"source prepared before visibility changes");return true;
+            DeskPagesAnimation.Trace(preview?"cached source cover ready; motion deferred until target preparation; zero screenshot capture":"source prepared before visibility changes");return true;
         } catch(Exception ex) {active.animationStatus="transition preparation failed: "+ex.Message;AbortAnimation();throw;}
     }
     public static void ConfirmAnimationTarget(int iconCount)
@@ -837,7 +836,7 @@ public sealed class DeskPagesHost : ApplicationContext
         }
         try {
             if(!active.targetConfirmed)throw new InvalidOperationException("Target page was not confirmed; refusing to animate an unverified image.");
-            if(active.previewStarted)DeskPagesAnimation.CompleteCachedPreview();else {DeskPagesAnimation.CaptureAndPlay(active.slideDirection);if(active.snapshots!=null)active.snapshots.MarkSlideStarted();TrackFeedbackMotion();}
+            if(active.previewStarted){DeskPagesAnimation.CompleteCachedPreview();if(active.snapshots!=null)active.snapshots.MarkSlideStarted(true);TrackFeedbackMotion();}else {DeskPagesAnimation.CaptureAndPlay(active.slideDirection);if(active.snapshots!=null)active.snapshots.MarkSlideStarted();TrackFeedbackMotion();}
             active.animationStatus="native DirectComposition slide; desktop-window-only capture below apps";
             DeskPagesAnimation.Trace((active.previewStarted?"cached preview handed to verified live desktop: ":"slide submitted: ")+DeskPagesAnimation.Metrics);
         }catch(Exception ex){active.animationStatus="transition failed: "+ex.Message;DeskPagesAnimation.Trace(active.animationStatus);AbortAnimation();throw;}

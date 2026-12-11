@@ -1,4 +1,16 @@
-﻿function Save-DpPageLayout {
+﻿function New-DpFileVerificationPlan {
+    param([int]$Page)
+    if(-not ('DeskPagesFileAttributes' -as [type]) -or -not [DeskPagesFileAttributes].GetMethod('VerifyMembership')){return $null}
+    $paths=[Collections.Generic.List[string]]::new();$expected=[Collections.Generic.List[bool]]::new()
+    $policy=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Test-DpItemVisible',[Management.Automation.CommandTypes]::All)
+    foreach($entry in $script:DpState.Items){
+        $paths.Add([string]$entry.Path)
+        $shown=if($policy){& $policy $entry $Page}else{[int]$entry.Page -eq $Page -or ($entry.PSObject.Properties['Pinned'] -and [bool]$entry.Pinned)}
+        $expected.Add([bool]$shown)
+    }
+    return [PSCustomObject]@{Page=$Page;Paths=$paths.ToArray();Expected=$expected.ToArray()}
+}
+function Save-DpPageLayout {
     param([int]$Page,[scriptblock]$BeforeWrite)
     if ($script:DpSuspended) {return}
     if($script:DpMonitorProtection -and (Get-DpDisplaySignal)[3] -eq 1){return}
@@ -94,6 +106,7 @@ function Restore-DpPageLayout {
 
     # Require a stable complete page, rather than two equally empty startup samples.
     $lastSignature=$null; $lastValid=$false; $now=@();$ready=$false
+    $filePlan=if($AllowMixed){$null}else{New-DpFileVerificationPlan $Page}
     $settle=[Diagnostics.Stopwatch]::StartNew()
     while($settle.ElapsedMilliseconds -lt 5000) {
         $now=@([OriginalDesktopReader]::Read($script:originalDesktop))
@@ -102,7 +115,7 @@ function Restore-DpPageLayout {
         # PassThru still performs a fresh physical/membership check after
         # positioning, immediately before publishing the target.
         if ($lastValid -and $signature -eq $lastSignature) {$ready=$true;break}
-        try {if(-not $AllowMixed){Assert-DpPageView -Page $Page -Icons $now};$lastValid=$true} catch {$lastValid=$false}
+        try {if(-not $AllowMixed){Assert-DpPageView -Page $Page -Icons $now -FilePlan $filePlan};$lastValid=$true} catch {$lastValid=$false}
         $lastSignature=$signature
         Start-Sleep -Milliseconds 20
     }
@@ -156,10 +169,10 @@ function Restore-DpPageLayout {
 
 function Set-DeskPage {
     param([ValidateRange(1,99)][int]$Page,[bool]$Animate=$true,[ValidateRange(-1,1)][int]$Direction=0)
-    if(Get-Command Sync-DpMonitorProfile -ErrorAction SilentlyContinue){Sync-DpMonitorProfile}
     $feedback=$script:hostReady -and [int]$script:DpState.Current -ne $Page
     if($feedback){[DeskPagesHost]::BeginPageFeedback($Page,$Direction)}
     try {
+        if(Get-Command Sync-DpMonitorProfile -ErrorAction SilentlyContinue){Sync-DpMonitorProfile}
         Invoke-DpPageTransaction -Page $Page -Animate $Animate -Direction $Direction
         if($feedback){[DeskPagesHost]::CompletePageFeedback()}
     } catch {
@@ -240,7 +253,7 @@ function Confirm-DpAnimationView {
     throw 'Target icon positions did not settle; transition blocked.'
 }
 function Assert-DpPageView {
-    param([int]$Page,[object[]]$Icons,[switch]$VerifyPhysical)
+    param([int]$Page,[object[]]$Icons,[switch]$VerifyPhysical,[object]$FilePlan)
     $nativeAttributes='DeskPagesFileAttributes' -as [type]
     $visibilityPolicy=$ExecutionContext.SessionState.InvokeCommand.GetCommand('Test-DpItemVisible',[Management.Automation.CommandTypes]::All)
     $keys=@{};foreach($icon in $Icons){$keys[[string]$icon.Key]=$true}
@@ -256,6 +269,11 @@ function Assert-DpPageView {
         if($shared -and -not $shown){throw 'A pinned system icon is not ready; layout saving is blocked.'}
         if($Page -ne 1 -and -not $shared -and $shown){throw 'System icons from page 1 are still being displayed; layout saving is blocked.'}
         if(($Page -eq 1 -or $shared) -and $system.Exists -and [int]$system.Value -eq 0 -and -not $shown){throw 'An explicitly visible system icon is not ready; layout saving is blocked.'}
+    }
+    if($null -ne $FilePlan){
+        if([int]$FilePlan.Page -ne $Page){throw 'Verification plan belongs to another page.'}
+        [DeskPagesFileAttributes]::VerifyMembership([string[]]$FilePlan.Paths,[bool[]]$FilePlan.Expected,[string[]]@($keys.Keys),[bool]$VerifyPhysical)
+        return
     }
     foreach($entry in $script:DpState.Items) {
         # One filesystem query per tracked item. Test-Path invokes the PS

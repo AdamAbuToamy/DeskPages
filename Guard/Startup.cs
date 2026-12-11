@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -7,8 +7,8 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly:System.Reflection.AssemblyVersion("0.8.53.0")]
-[assembly:System.Reflection.AssemblyFileVersion("0.8.53.0")]
+[assembly:System.Reflection.AssemblyVersion("0.8.54.0")]
+[assembly:System.Reflection.AssemblyFileVersion("0.8.54.0")]
 [assembly:System.Reflection.AssemblyProduct("DeskPages")]
 [assembly:System.Reflection.AssemblyTitle("DeskPages startup guardian")]
 

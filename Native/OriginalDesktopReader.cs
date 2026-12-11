@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -61,7 +61,7 @@ public static class OriginalDesktopReader
         [PreserveSig]
         int ItemCount(uint flags, out int count);
 
-        void Items();
+        [PreserveSig] int Items(uint flags,ref Guid iid,[MarshalAs(UnmanagedType.IUnknown)] out object items);
         void GetSelectionMarkedItem();
         void GetFocusedItem();
 
@@ -69,6 +69,13 @@ public static class OriginalDesktopReader
         int GetItemPosition(IntPtr pidl, out Point position);
     }
 
+    [ComImport,Guid("000214F2-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IEnumIDList {
+        [PreserveSig] int Next(uint count,[Out,MarshalAs(UnmanagedType.LPArray,SizeParamIndex=0)] IntPtr[] items,out uint fetched);
+        [PreserveSig] int Skip(uint count);
+        [PreserveSig] int Reset();
+        [PreserveSig] int Clone(out IEnumIDList copy);
+    }
     [DllImport("shell32.dll")]
     private static extern int SHGetNameFromIDList(
         IntPtr pidl, uint kind, out IntPtr name);
@@ -93,7 +100,7 @@ public static class OriginalDesktopReader
     public static IconInfo[] Read(object desktop)
     {
         object browserObject = null;
-        object viewObject = null;
+        object viewObject = null;object enumerationObject=null;IntPtr[] items=null;
 
         try
         {
@@ -112,7 +119,15 @@ public static class OriginalDesktopReader
             int count;
             Check(view.ItemCount(2, out count));
 
-            var result = new List<IconInfo>();
+            if(count<0 || count>50000)throw new InvalidOperationException("Invalid desktop item count.");
+            items=new IntPtr[count];
+            if(count>0){
+                Guid enumerationId=typeof(IEnumIDList).GUID;
+                Check(view.Items(2,ref enumerationId,out enumerationObject));
+                uint fetched;Check(((IEnumIDList)enumerationObject).Next((uint)count,items,out fetched));
+                if(fetched!=(uint)count)throw new InvalidOperationException("Desktop membership changed during bulk read; retry required.");
+            }
+            var result = new List<IconInfo>(count);
 
             for (int i = 0; i < count; i++)
             {
@@ -121,7 +136,8 @@ public static class OriginalDesktopReader
 
                 try
                 {
-                    Check(view.Item(i, out pidl));
+                    pidl=items[i];items[i]=IntPtr.Zero;
+                    if(pidl==IntPtr.Zero)throw new InvalidOperationException("Missing desktop item identity.");
                     Point position;
                     Check(view.GetItemPosition(pidl, out position));
 
@@ -160,10 +176,14 @@ public static class OriginalDesktopReader
                 }
             }
 
+            int finalCount;Check(view.ItemCount(2,out finalCount));
+            if(finalCount!=count)throw new InvalidOperationException("Desktop membership changed during bulk read; retry required.");
             return result.ToArray();
         }
         finally
         {
+            if(items!=null)foreach(var item in items)if(item!=IntPtr.Zero)Marshal.FreeCoTaskMem(item);
+            if(enumerationObject!=null)Marshal.ReleaseComObject(enumerationObject);
             if (viewObject != null)
                 Marshal.ReleaseComObject(viewObject);
             if (browserObject != null)

@@ -129,6 +129,7 @@ class Renderer {
     std::vector<std::unique_ptr<MonitorVisual>> monitors;
     deskpages::TransitionState state;
     deskpages::PreviewGate preview;double duration=deskpages::Duration;
+    deskpages::SnapshotPipeline::Image preparedFrame; int preparedDirection=1;
     int left=0,top=0,width=0,height=0;
     ULONGLONG expiry=0,hideAt=0,motionEnds=0;
     DWORD sourceExplorer=0;
@@ -155,14 +156,16 @@ class Renderer {
         VerifyIconCount();
         WinCheck(IsWindowVisible(iconWindow)!=FALSE,"Original icon view is hidden");
         // COM membership/positions do not prove that the redirected desktop
-        // surface was repainted. Force a paint behind the opaque cover, without
-        // requesting a background erase, before capture or live handoff.
-        PaintSnapshotIcons(iconWindow);
+        // surface was repainted. Finish existing paint behind the opaque cover, without
+        // invalidating a clean view or requesting background erase.
+        WinCheck(RedrawWindow(iconWindow,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN)!=FALSE,"Finish pending icon paint without invalidation");
+        Check(DwmFlush(),"Pending icon paint fence");
     }
     static LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp) {
         Renderer* self=reinterpret_cast<Renderer*>(GetWindowLongPtrW(window,GWLP_USERDATA));
         if(message==WM_NCCREATE){self=reinterpret_cast<Renderer*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         if(self){
+            if(message==WM_SETCURSOR && LOWORD(lp)==HTCLIENT){SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));return TRUE;}
             if(message==WM_NCHITTEST)return self->preview.active?HTCLIENT:HTTRANSPARENT;
             if(message==WM_MOUSEACTIVATE)return self->preview.active?MA_NOACTIVATEANDEAT:MA_NOACTIVATE;
             if(message==WM_ERASEBKGND)return 1;
@@ -297,7 +300,7 @@ public:
         Check(d2dFactory->CreateDevice(dxgi,d2d.put()),"D2D factory CreateDevice");
         Check(d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,dc.put()),"D2D device context");
         Check(DCompositionCreateDevice(dxgi,__uuidof(IDCompositionDevice),reinterpret_cast<void**>(composition.put())),"DCompositionCreateDevice");
-        WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.hInstance=GetModuleHandleW(nullptr);wc.lpfnWndProc=Procedure;wc.lpszClassName=L"DeskPagesNativeComposition052";
+        WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.hInstance=GetModuleHandleW(nullptr);wc.lpfnWndProc=Procedure;wc.lpszClassName=L"DeskPagesNativeComposition052";wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
         if(!RegisterClassExW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)WinCheck(false,"RegisterClassExW");
         hwnd=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_NOREDIRECTIONBITMAP,
             wc.lpszClassName,L"DeskPages transition",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,this);
@@ -318,7 +321,7 @@ public:
     }
     void Abort() {
         if(hwnd){KillTimer(hwnd,1);ShowWindow(hwnd,SW_HIDE);}
-        state.Abort();preview.Reset();duration=deskpages::Duration;visible=0;playing=0;motionEnded=0;
+        preparedFrame.reset();state.Abort();preview.Reset();duration=deskpages::Duration;visible=0;playing=0;motionEnded=0;
         // Retire DWM/GPU surfaces after every transition. Optional bounded CPU snapshots live separately.
         if(root.p)root->RemoveAllVisuals();
         monitors.clear();oldVisual.reset();newVisual.reset();oldSurface.reset();newSurface.reset();oldAnimation.reset();newAnimation.reset();
@@ -432,10 +435,11 @@ public:
         if(!job.sourceFrame || !job.targetFrame || generation!=snapshotEpoch.load()){Abort();++snapshotMisses;Report(!job.sourceFrame?"Cached source not resident; cold path required":"Cached target not resident; cold path required");return false;}
         Begin(job);
         if(generation!=snapshotEpoch.load() || revision!=snapshotRevision.load()){Abort();return false;}
-        ++sourceHits;++targetHits;Play(job);return true;
+        ++sourceHits;++targetHits;preparedFrame=job.targetFrame;preparedDirection=job.direction;return true;
     }
     void CompletePreview(){
-        WinCheck(preview.active && state.phase==deskpages::Phase::Playing && expectedIcons>=0,"Cached preview must have a verified live target");
+        WinCheck(preview.active && state.phase==deskpages::Phase::Covering && expectedIcons>=0 && preparedFrame,"Cached preview must have a prepared verified target");
+        Job play;play.direction=preparedDirection;play.targetFrame=preparedFrame;Play(play);preparedFrame.reset();
         PaintTarget();preview.Confirm(snapshotRevision.load(),true);preview.Complete();
         // A late key/revision mismatch must not cut an in-flight DWM curve.
         // The live target has already been verified. Retire at the normal

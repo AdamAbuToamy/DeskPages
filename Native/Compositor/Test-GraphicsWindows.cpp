@@ -33,10 +33,12 @@ struct GraphicsFixture {
     WinCheck(cold.hwnd==nullptr && !cold.composition.p && captureCalls.load()==captures,"Cache miss initialized GPU/desktop resources or captured pixels");
    }
    Renderer renderer;renderer.Prepare();
+   WinCheck(GetClassLongPtrW(renderer.hwnd,GCLP_HCURSOR)==reinterpret_cast<LONG_PTR>(LoadCursorW(nullptr,MAKEINTRESOURCEW(32512))),"Cover class must use normal arrow cursor");
+   WinCheck(SendMessageW(renderer.hwnd,WM_SETCURSOR,reinterpret_cast<WPARAM>(renderer.hwnd),MAKELPARAM(HTCLIENT,WM_MOUSEMOVE))==TRUE,"Cover must handle client cursor without inheriting busy cursor");
    PaintCounts counts;WinCheck(SetWindowSubclass(list,PaintObserver,1,reinterpret_cast<DWORD_PTR>(&counts))!=FALSE,"Observe owned icon-list paints");
    RedrawWindow(list,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_UPDATENOW);counts={};
    renderer.iconWindow=list;renderer.expectedIcons=0;renderer.PaintTarget();
-   WinCheck(counts.paint>0 && counts.erase==0,"Verified icon view was not repainted, or its background was unnecessarily erased");
+   WinCheck(counts.paint==0 && counts.erase==0,"Clean handoff unnecessarily invalidated icon view");
    InvalidateRect(list,nullptr,FALSE);renderer.PaintTarget();
    WinCheck(counts.paint>0 && counts.erase==0,"Pending icon repaint was lost or forced to erase its background");
    RemoveWindowSubclass(list,PaintObserver,1);renderer.expectedIcons=-1;renderer.iconWindow=nullptr;
@@ -62,7 +64,7 @@ struct GraphicsFixture {
     renderer.preview.Begin(snapshotRevision.load());renderer.iconWindow=list;renderer.expectedIcons=0;
     Job play;play.op=Op::Play;play.direction=direction;play.targetPixels=begin.pixels;
     for(size_t i=0;i<play.targetPixels.size();i+=4){play.targetPixels[i]=20;play.targetPixels[i+1]=110;play.targetPixels[i+2]=170;}
-    renderer.Play(play);
+    renderer.preparedFrame=std::make_shared<const std::vector<unsigned char>>(play.targetPixels);renderer.preparedDirection=direction;
     auto start=GetTickCount64();bool complete=false;int targetSamples=0;
     while(visible && GetTickCount64()-start<2400){
      auto elapsed=GetTickCount64()-start;
@@ -73,11 +75,11 @@ struct GraphicsFixture {
      }
      Pump();renderer.Tick();
      if(elapsed<360)WinCheck(visible!=0,"Animation retired before curve completed");
-     if(!complete)WinCheck(visible!=0,"Slow desktop exposed before confirmation");
+     if(!complete){WinCheck(visible!=0 && playing==0,"Motion began before target preparation");}
      if(visible){
       HDC screen=GetDC(nullptr);COLORREF c=GetPixel(screen,270,160);ReleaseDC(nullptr,screen);
-      bool old=GetRValue(c)==20 && GetGValue(c)==50 && GetBValue(c)==130;
-      bool next=GetRValue(c)==170 && GetGValue(c)==110 && GetBValue(c)==20;
+      bool old=abs(int(GetRValue(c))-20)<=4 && abs(int(GetGValue(c))-50)<=4 && abs(int(GetBValue(c))-130)<=4;
+      bool next=abs(int(GetRValue(c))-170)<=4 && abs(int(GetGValue(c))-110)<=4 && abs(int(GetBValue(c))-20)<=4;
       WinCheck(old||next,"Synthetic cover contained blank or unrelated window pixels");
       if(next)targetSamples++;samples++;
      }

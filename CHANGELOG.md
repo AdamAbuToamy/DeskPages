@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.54
+
+- Keep Explorer preparation behind the source cover and slide only after verified readiness; acknowledge page input before monitor checks and keep the normal arrow cursor on the cover.
+- Batch repeated membership/attribute verification without caching file metadata; batch Shell identity enumeration while preserving fresh names, positions and final validation.
+- Report actual slide submission separately from early cover presentation. Preserve encrypted disk snapshots and existing rollback/file ownership behavior.
+
 ## 0.8.42 · Verified protected-session recovery
 
 - Retry committed-page restoration on navigation after transient suspension.
